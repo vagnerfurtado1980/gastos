@@ -1,0 +1,2894 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="theme-color" content="#f1f5f9" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Controle de Gastos" />
+  <title>Controle de Gastos</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Google Identity Services (OAuth 2.0 para navegador) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased">
+
+  <div class="max-w-7xl mx-auto p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6">
+
+    <!-- =================================================================== -->
+    <!-- BARRA DE CONEXÃO E SINCRONIZAÇÃO COM GOOGLE DRIVE                   -->
+    <!-- =================================================================== -->
+    <div id="gdrive-bar" class="bg-white border border-slate-200/90 px-4 py-3 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="gd-status-dot" class="w-3 h-3 rounded-full bg-amber-400 shrink-0"></div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="gd-status-title" class="text-xs sm:text-sm font-bold text-slate-900">Google Drive Desconectado</span>
+            <span id="gd-user-badge" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 truncate max-w-[240px]"></span>
+          </div>
+          <p id="gd-status-sub" class="text-[11px] text-slate-500 truncate">
+            Destino: Google Drive / <strong>Gastos Mensais</strong> / controle-gastos.json
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button type="button" id="btn-gd-login" onclick="signInGoogle()" class="px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm transition cursor-pointer">
+          Conectar Google Drive
+        </button>
+
+        <button type="button" id="btn-gd-sync" onclick="syncFromGoogleDrive(true)" class="hidden px-3 py-2 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl transition cursor-pointer">
+          ↻ Atualizar
+        </button>
+
+        <button type="button" onclick="openGoogleDriveConfigModal()" class="px-3 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl transition cursor-pointer">
+          ⚙ Configurar
+        </button>
+
+        <button type="button" id="btn-gd-logout" onclick="signOutGoogle()" class="hidden px-3 py-2 text-xs font-medium bg-white hover:bg-rose-50 text-rose-600 border border-slate-300 hover:border-rose-200 rounded-xl transition cursor-pointer">
+          Sair
+        </button>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- CABEÇALHO GLOBAL + SELETOR DE ANO (2026+) E MÊS                     -->
+    <!-- =================================================================== -->
+    <header class="bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Controle de Gastos</h1>
+          <span id="storage-mode-badge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            Sessão Local Temporária
+          </span>
+          <span id="year-closed-badge" class="hidden text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+            Ano Fechado
+          </span>
+          <span id="last-mod-badge" class="hidden text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200"></span>
+        </div>
+        <p class="text-xs text-slate-500 mt-1 hidden sm:block">
+          Fluxo diário incremental, fixos nominais, cartão parcelado automático, valor retido e fechamento anual.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Seletor de Ano (2026+) -->
+        <div class="flex items-center bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1">
+          <span class="text-xs text-slate-500 pr-1.5">Ano:</span>
+          <select id="select-year" onchange="changePeriod()" class="bg-transparent text-base sm:text-sm font-bold text-slate-900 py-1 pr-1 focus:outline-none cursor-pointer"></select>
+          <button type="button" onclick="addNextYear()" title="Adicionar próximo ano" class="text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 px-2 py-1 rounded-lg ml-1 transition cursor-pointer">
+            + Ano
+          </button>
+        </div>
+
+        <!-- Navegação Rápida de Mês -->
+        <div class="flex items-center bg-slate-50 border border-slate-300 rounded-xl p-0.5">
+          <button type="button" onclick="stepMonth(-1)" title="Mês anterior" class="px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg transition cursor-pointer">
+            ◀
+          </button>
+          <select id="select-month" onchange="changePeriod()" class="bg-transparent text-base sm:text-sm font-semibold px-1.5 py-1 text-slate-900 focus:outline-none cursor-pointer">
+            <option value="01">Janeiro</option>
+            <option value="02">Fevereiro</option>
+            <option value="03">Março</option>
+            <option value="04">Abril</option>
+            <option value="05">Maio</option>
+            <option value="06">Junho</option>
+            <option value="07">Julho</option>
+            <option value="08">Agosto</option>
+            <option value="09">Setembro</option>
+            <option value="10">Outubro</option>
+            <option value="11">Novembro</option>
+            <option value="12">Dezembro</option>
+          </select>
+          <button type="button" onclick="stepMonth(1)" title="Próximo mês" class="px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg transition cursor-pointer">
+            ▶
+          </button>
+        </div>
+
+        <!-- Botão Saldo Inicial -->
+        <button type="button" onclick="openInitialBalanceModal()" class="px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl text-slate-700 transition cursor-pointer">
+          Saldo Inicial
+        </button>
+
+        <!-- Menu Mais Opções -->
+        <div class="relative">
+          <button type="button" onclick="toggleToolsMenu()" class="px-3 py-2 text-xs font-medium bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-slate-600 transition cursor-pointer">
+            Dados ▾
+          </button>
+          <div id="tools-dropdown" class="hidden absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-40 text-xs">
+            <button type="button" onclick="downloadBackupJSON(); toggleToolsMenu();" class="w-full text-left px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium cursor-pointer">
+              ⬇ Baixar Backup JSON
+            </button>
+            <label class="block w-full text-left px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium cursor-pointer">
+              ⬆ Importar JSON
+              <input type="file" accept=".json,application/json" onchange="importBackupJSON(event); toggleToolsMenu();" class="hidden" />
+            </label>
+            <div class="border-t border-slate-100 my-1"></div>
+            <button type="button" onclick="resetAllData(); toggleToolsMenu();" class="w-full text-left px-3.5 py-2 hover:bg-rose-50 text-rose-600 font-medium cursor-pointer">
+              ✕ Limpar Todos os Dados
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- =================================================================== -->
+    <!-- NAVEGAÇÃO POR ABAS (RESPONSIVA PARA MOBILE E DESKTOP)               -->
+    <!-- =================================================================== -->
+    <nav class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <button type="button" id="tab-btn-bank" onclick="switchTab('bank')" class="px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 text-white shadow-sm transition cursor-pointer text-center">
+        Conta & Fluxo Diário
+      </button>
+      <button type="button" id="tab-btn-card" onclick="switchTab('card')" class="px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition cursor-pointer text-center">
+        Cartão de Crédito
+      </button>
+      <button type="button" id="tab-btn-installments" onclick="switchTab('installments')" class="px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition cursor-pointer text-center">
+        Parcelamentos Cartão
+      </button>
+      <button type="button" id="tab-btn-retained" onclick="switchTab('retained')" class="px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition cursor-pointer text-center">
+        Valor Retido
+      </button>
+      <button type="button" id="tab-btn-annual" onclick="switchTab('annual')" class="col-span-2 sm:col-span-1 px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition cursor-pointer text-center">
+        Fechamento Anual
+      </button>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- ABA 1: CONTA BANCÁRIA & FLUXO DIÁRIO                                -->
+    <!-- =================================================================== -->
+    <section id="tab-bank" class="space-y-5 sm:space-y-6">
+
+      <!-- Cards de Saldo Incremental + Estimativa descontando Cartão -->
+      <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Saldo Anterior</p>
+          <p id="card-prev-balance" class="text-base sm:text-lg font-bold text-slate-800 mt-1">R$ 0,00</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Entradas no Mês (+)</p>
+          <p id="card-month-in" class="text-base sm:text-lg font-bold text-emerald-600 mt-1">R$ 0,00</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Saídas Confirmadas (-)</p>
+          <p id="card-month-out" class="text-base sm:text-lg font-bold text-rose-600 mt-1">R$ 0,00</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Fixos Pendentes</p>
+          <p id="card-pending-fixed" class="text-base sm:text-lg font-bold text-amber-600 mt-1">R$ 0,00</p>
+          <p class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">Ainda não debitados</p>
+        </div>
+
+        <div class="bg-blue-50/80 border border-blue-200 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-blue-700">Saldo Bancário Atual</p>
+          <p id="card-current-balance" class="text-lg sm:text-xl font-extrabold text-blue-950 mt-1">R$ 0,00</p>
+          <p class="text-[10px] sm:text-[11px] text-blue-600/80 mt-0.5">Compatível com extrato</p>
+        </div>
+
+        <div id="card-estimated-box" class="bg-indigo-50/80 border border-indigo-200 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-indigo-800">Estimado (c/ Cartão)</p>
+          <p id="card-estimated-balance" class="text-lg sm:text-xl font-extrabold text-indigo-950 mt-1">R$ 0,00</p>
+          <p id="card-estimated-sub" class="text-[10px] sm:text-[11px] text-indigo-600 mt-0.5 truncate">Descontando R$ 0,00</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+
+        <!-- COLUNA ESQUERDA: GASTOS FIXOS NOMINAIS + FORMULÁRIO DIÁRIO (5 cols) -->
+        <div class="lg:col-span-5 space-y-5 sm:space-y-6">
+
+          <!-- Bloco Gastos Fixos Nominais -->
+          <div class="bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900">Gastos Fixos Nominais</h2>
+                <p class="text-xs text-slate-500">Edite o valor se necessário e confirme para debitar.</p>
+              </div>
+              <button type="button" onclick="toggleFixedForm()" class="px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition shrink-0 cursor-pointer">
+                + Novo Fixo
+              </button>
+            </div>
+
+            <!-- Formulário para cadastrar novo Gasto Fixo Nominal -->
+            <form id="new-fixed-form" onsubmit="createFixedTemplate(event)" class="hidden bg-slate-50 border border-slate-200 p-3.5 sm:p-4 rounded-xl space-y-3">
+              <p class="text-xs font-semibold text-blue-700">Cadastrar Gasto Fixo Recorrente</p>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="col-span-2">
+                  <input type="text" id="fix-name" placeholder="Nome (ex: Aluguel, Luz, Água)" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                  <input type="number" id="fix-amount" step="0.01" min="0" placeholder="Valor base (R$)" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                  <input type="number" id="fix-day" min="1" max="31" placeholder="Dia venc. (1-31)" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-blue-500" />
+                </div>
+              </div>
+              <div class="flex justify-end gap-2">
+                <button type="button" onclick="toggleFixedForm()" class="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer">Cancelar</button>
+                <button type="submit" class="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer">Salvar Fixo</button>
+              </div>
+            </form>
+
+            <!-- Lista de Gastos Fixos do Mês -->
+            <div id="fixed-list" class="space-y-2.5"></div>
+          </div>
+
+          <!-- Formulário de Lançamento Diário -->
+          <div class="bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm">
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 mb-3.5">Lançar Entrada ou Saída</h2>
+            <form onsubmit="addBankTransaction(event)" class="space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Tipo</label>
+                  <select id="tx-type" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-500">
+                    <option value="out">Saída (- Débito)</option>
+                    <option value="in">Entrada (+ Crédito)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Dia do Mês</label>
+                  <input type="number" id="tx-day" min="1" max="31" value="1" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-500" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Descrição <span class="text-slate-400 font-normal">(opcional)</span></label>
+                  <input type="text" id="tx-desc" placeholder="Ex: Salário, Mercado, Pix..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Valor (R$)</label>
+                  <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0,00" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-500" />
+                </div>
+              </div>
+
+              <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-sm transition cursor-pointer">
+                Registrar no Fluxo Diário
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- COLUNA DIREITA: EXTRATO INCREMENTAL DIA A DIA (7 cols) -->
+        <div class="lg:col-span-7 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-3.5 mb-4">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">Extrato Dia a Dia (Saldo Incremental)</h2>
+              <p class="text-xs text-slate-500">Evolução cronológica das entradas, saídas e fixos confirmados.</p>
+            </div>
+          </div>
+
+          <div id="daily-ledger" class="space-y-3.5 overflow-y-auto max-h-[720px] pr-0.5"></div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- ABA 2: CARTÃO DE CRÉDITO (ÁREA SEPARADA)                            -->
+    <!-- =================================================================== -->
+    <section id="tab-card" class="hidden space-y-5 sm:space-y-6">
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Débitos Automáticos</p>
+          <p id="cc-stat-fixed" class="text-base sm:text-xl font-bold text-purple-600 mt-1">R$ 0,00</p>
+        </div>
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Compras / Parcelas</p>
+          <p id="cc-stat-variable" class="text-base sm:text-xl font-bold text-blue-600 mt-1">R$ 0,00</p>
+        </div>
+        <div class="bg-purple-50/80 border border-purple-200 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-purple-800">Total da Fatura</p>
+          <p id="cc-stat-total" class="text-lg sm:text-2xl font-extrabold text-purple-950 mt-1">R$ 0,00</p>
+        </div>
+        <div id="cc-after-box" class="bg-indigo-50/80 border border-indigo-200 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-indigo-800">Saldo após Fatura</p>
+          <p id="cc-stat-after-balance" class="text-lg sm:text-xl font-extrabold text-indigo-950 mt-1">R$ 0,00</p>
+          <p id="cc-stat-bank-ref" class="text-[10px] sm:text-[11px] text-indigo-600 mt-0.5 truncate">Saldo atual: R$ 0,00</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+
+        <!-- Débitos Automáticos / Fixos do Cartão (5 cols) -->
+        <div class="lg:col-span-5 bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">Débitos Automáticos (Fixos)</h2>
+              <p class="text-xs text-slate-500">Cobranças recorrentes lançadas no cartão.</p>
+            </div>
+            <button type="button" onclick="toggleCCFixedForm()" class="px-3 py-1.5 text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white rounded-xl transition shrink-0 cursor-pointer">
+              + Novo Automático
+            </button>
+          </div>
+
+          <form id="new-cc-fixed-form" onsubmit="createCCFixedTemplate(event)" class="hidden bg-slate-50 border border-slate-200 p-3.5 sm:p-4 rounded-xl space-y-3">
+            <p class="text-xs font-semibold text-purple-700">Novo Débito Automático no Cartão</p>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="col-span-2">
+                <input type="text" id="cc-fix-name" placeholder="Nome (ex: Internet, Streaming)" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-purple-500" />
+              </div>
+              <div>
+                <input type="number" id="cc-fix-amount" step="0.01" min="0" placeholder="Valor (R$)" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-purple-500" />
+              </div>
+              <div>
+                <input type="number" id="cc-fix-day" min="1" max="31" placeholder="Dia cobrança" required class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-purple-500" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" onclick="toggleCCFixedForm()" class="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer">Cancelar</button>
+              <button type="submit" class="px-3 py-1.5 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg cursor-pointer">Adicionar</button>
+            </div>
+          </form>
+
+          <div id="cc-fixed-list" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Gastos Mensais & Parcelados do Cartão (7 cols) -->
+        <div class="lg:col-span-7 space-y-5 sm:space-y-6">
+          <div class="bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm">
+            <div class="mb-3.5">
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">Lançar Gasto no Cartão (À Vista ou Parcelado)</h2>
+              <p class="text-xs text-slate-500">Parcelas restantes aparecem automaticamente nos meses seguintes até a quitação.</p>
+            </div>
+
+            <form onsubmit="addCCTransaction(event)" class="space-y-3">
+              <div class="grid grid-cols-2 sm:grid-cols-12 gap-3">
+                <div class="col-span-1 sm:col-span-2">
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Dia</label>
+                  <input type="number" id="cc-tx-day" min="1" max="31" value="1" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-purple-500" />
+                </div>
+
+                <div class="col-span-1 sm:col-span-3">
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Parcela (Atual/Tot)</label>
+                  <div class="flex items-center gap-1">
+                    <input type="number" id="cc-tx-inst-current" min="1" max="60" value="1" oninput="updateInstallmentPreview()" required title="Parcela atual" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-1.5 py-2 text-center text-base sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-purple-500" />
+                    <span class="text-slate-400 font-bold">/</span>
+                    <input type="number" id="cc-tx-installments" min="1" max="60" value="1" oninput="updateInstallmentPreview()" required title="Total de parcelas" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-1.5 py-2 text-center text-base sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-purple-500" />
+                  </div>
+                </div>
+
+                <div class="col-span-2 sm:col-span-4">
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Descrição <span class="text-slate-400 font-normal">(opcional)</span></label>
+                  <input type="text" id="cc-tx-desc" placeholder="Ex: Mercado, Tênis..." oninput="handleCCDescInput()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-purple-500" />
+                </div>
+
+                <div class="col-span-2 sm:col-span-3">
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Valor Parcela (R$)</label>
+                  <input type="number" id="cc-tx-amount" step="0.01" min="0.01" placeholder="0,00" oninput="updateInstallmentPreview()" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-purple-500" />
+                </div>
+              </div>
+
+              <!-- Prévia dinâmica do parcelamento -->
+              <div id="installment-preview-bar" class="hidden bg-purple-50 border border-purple-200 rounded-xl px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-purple-900">
+                <span id="installment-preview-text" class="font-medium"></span>
+                <span id="installment-preview-total" class="font-bold"></span>
+              </div>
+
+              <!-- Feedback imediato após lançar parcelamento -->
+              <div id="installment-created-banner" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-900">
+                <span id="installment-created-text" class="font-medium"></span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="switchTab('installments')" class="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg cursor-pointer">
+                    Ver Detalhamento
+                  </button>
+                  <button type="button" onclick="stepMonth(1)" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer">
+                    Próx. Mês →
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" class="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-xl text-sm shadow-sm transition cursor-pointer">
+                Adicionar à Fatura do Cartão
+              </button>
+            </form>
+          </div>
+
+          <div class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
+              <h3 class="text-sm font-bold text-slate-900">Gastos Mensais & Parcelas neste Mês</h3>
+              <button type="button" onclick="switchTab('installments')" class="text-[11px] text-purple-700 hover:bg-purple-100 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-full font-semibold transition cursor-pointer">
+                Ver projeção completa de parcelas →
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs sm:text-sm">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-3 sm:px-4 py-3">Dia</th>
+                    <th class="px-3 sm:px-4 py-3">Descrição</th>
+                    <th class="px-3 sm:px-4 py-3">Parcela</th>
+                    <th class="px-3 sm:px-4 py-3 text-right">Valor</th>
+                    <th class="px-3 sm:px-4 py-3 text-center">Ação</th>
+                  </tr>
+                </thead>
+                <tbody id="cc-table-body" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- ABA 3 (NOVA GUIA): DETALHAMENTO DOS PARCELAMENTOS DO CARTÃO         -->
+    <!-- =================================================================== -->
+    <section id="tab-installments" class="hidden space-y-5 sm:space-y-6">
+
+      <!-- Resumo Consolidado dos Parcelamentos -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-purple-50/90 border border-purple-200 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-purple-800">Total Ainda a Quitar</p>
+          <p id="inst-stat-total-remaining" class="text-lg sm:text-2xl font-extrabold text-purple-950 mt-1">R$ 0,00</p>
+          <p id="inst-stat-remaining-sub" class="text-[10px] sm:text-[11px] text-purple-700 mt-0.5 truncate">A partir de 01/2026</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Parcelas no Mês (<span id="inst-current-ym-label">01/2026</span>)</p>
+          <p id="inst-stat-current-month" class="text-base sm:text-xl font-bold text-blue-600 mt-1">R$ 0,00</p>
+          <p id="inst-stat-current-count" class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">0 parcelas neste mês</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Meses Futuros (Após Mês Atual)</p>
+          <p id="inst-stat-future-months" class="text-base sm:text-xl font-bold text-amber-600 mt-1">R$ 0,00</p>
+          <p id="inst-stat-future-sub" class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">Comprometido nos próx. meses</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Parcelamentos Ativos</p>
+          <p id="inst-stat-active-plans" class="text-base sm:text-xl font-bold text-slate-900 mt-1">0 compras</p>
+          <p id="inst-stat-end-date" class="text-[10px] sm:text-[11px] text-emerald-600 font-medium mt-0.5 truncate">Sem parcelas pendentes</p>
+        </div>
+      </div>
+
+      <!-- Tabela 1: Projeção Mês a Mês dos Valores que Ainda Faltam ser Quitados -->
+      <div class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">Projeção Mês a Mês (Valores a Quitar até o Encerramento)</h2>
+            <p class="text-xs text-slate-500">Soma mensal das parcelas pendentes a partir do período selecionado (<span id="inst-proj-start-label" class="font-semibold text-slate-700">01/2026</span>).</p>
+          </div>
+          <span class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200 w-fit">
+            Atualiza automaticamente ao mudar o mês
+          </span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-3 sm:px-5 py-3">Mês / Ano</th>
+                <th class="px-3 sm:px-5 py-3">Compras Cobradas no Mês</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Total do Mês</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Saldo Restante Após Mês</th>
+              </tr>
+            </thead>
+            <tbody id="inst-monthly-projection-body" class="divide-y divide-slate-200"></tbody>
+            <tfoot id="inst-monthly-projection-foot" class="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tabela 2: Detalhamento Individual por Compra Parcelada -->
+      <div class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">Detalhamento por Compra Parcelada</h2>
+            <p class="text-xs text-slate-500">Situação individual de cada parcelamento, parcelas restantes, valor total e mês de quitação.</p>
+          </div>
+          <button type="button" onclick="switchTab('card')" class="px-3 py-1.5 text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white rounded-xl transition shrink-0 w-fit cursor-pointer">
+            + Lançar Parcelamento
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-3 sm:px-4 py-3">Compra / Dia</th>
+                <th class="px-3 sm:px-4 py-3">Progresso</th>
+                <th class="px-3 sm:px-4 py-3 text-right">Parcela</th>
+                <th class="px-3 sm:px-4 py-3 text-center">Faltam</th>
+                <th class="px-3 sm:px-4 py-3 text-right">Ainda a Quitar</th>
+                <th class="px-3 sm:px-4 py-3 text-right">Valor Total</th>
+                <th class="px-3 sm:px-4 py-3 text-center">Quitação</th>
+                <th class="px-3 sm:px-4 py-3 text-center">Ação</th>
+              </tr>
+            </thead>
+            <tbody id="inst-plans-detail-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- ABA 4: VALOR RETIDO                                                 -->
+    <!-- =================================================================== -->
+    <section id="tab-retained" class="hidden space-y-5 sm:space-y-6">
+
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Retido Anterior</p>
+          <p id="ret-prev-balance" class="text-base sm:text-lg font-bold text-slate-800 mt-1">R$ 0,00</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Entradas Retidas (+)</p>
+          <p id="ret-month-in" class="text-base sm:text-lg font-bold text-emerald-600 mt-1">R$ 0,00</p>
+        </div>
+
+        <div class="bg-white border border-slate-200/90 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-medium text-slate-500">Saídas Retidas (-)</p>
+          <p id="ret-month-out" class="text-base sm:text-lg font-bold text-rose-600 mt-1">R$ 0,00</p>
+        </div>
+
+        <div class="bg-amber-50/90 border border-amber-200 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-amber-800">Montante Retido Total</p>
+          <p id="ret-current-total" class="text-lg sm:text-xl font-extrabold text-amber-950 mt-1">R$ 0,00</p>
+          <p class="text-[10px] sm:text-[11px] text-amber-700/80 mt-0.5">Valor reservado</p>
+        </div>
+
+        <div id="ret-estimated-box" class="col-span-2 lg:col-span-1 bg-teal-50/90 border border-teal-200 p-3.5 sm:p-4 rounded-2xl shadow-sm">
+          <p class="text-[11px] sm:text-xs font-semibold text-teal-800">Estimado (após Retido)</p>
+          <p id="ret-estimated-balance" class="text-lg sm:text-xl font-extrabold text-teal-950 mt-1">R$ 0,00</p>
+          <p id="ret-estimated-formula" class="text-[10px] sm:text-[11px] text-teal-700 mt-0.5 truncate">Saldo Bancário - Retido</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+
+        <!-- Formulário Entrada/Saída sem Descrição (5 cols) -->
+        <div class="lg:col-span-5 bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm h-fit">
+          <h2 class="text-sm sm:text-base font-bold text-slate-900 mb-1">Movimentar Valor Retido</h2>
+          <p class="text-xs text-slate-500 mb-4">Registre entradas ou saídas de valores retidos (sem descrição).</p>
+
+          <form onsubmit="addRetainedTransaction(event)" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Tipo de Movimentação</label>
+              <select id="ret-type" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-teal-600">
+                <option value="in">Entrada (+ Reter Valor)</option>
+                <option value="out">Saída (- Liberar / Resgatar Valor)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Dia do Mês</label>
+                <input type="number" id="ret-day" min="1" max="31" value="1" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-teal-600" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Valor (R$)</label>
+                <input type="number" id="ret-amount" step="0.01" min="0.01" placeholder="0,00" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-teal-600" />
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl text-sm shadow-sm transition cursor-pointer">
+              Registrar no Valor Retido
+            </button>
+          </form>
+
+          <!-- Detalhamento visual do cálculo -->
+          <div class="mt-5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+            <p class="font-semibold text-slate-700">Demonstrativo do Cálculo Estimado:</p>
+            <div class="flex justify-between text-slate-600">
+              <span>Saldo Bancário Atual:</span>
+              <span id="ret-calc-bank" class="font-semibold text-blue-700">R$ 0,00</span>
+            </div>
+            <div class="flex justify-between text-slate-600">
+              <span>(-) Montante Retido Total:</span>
+              <span id="ret-calc-retained" class="font-semibold text-amber-700">R$ 0,00</span>
+            </div>
+            <div class="border-t border-slate-200 pt-1.5 flex justify-between font-bold text-slate-900">
+              <span>(=) Valor Estimado:</span>
+              <span id="ret-calc-result" class="text-teal-700">R$ 0,00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabela de Movimentações do Valor Retido (7 cols) -->
+        <div class="lg:col-span-7 bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+          <div class="p-4 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-900">Registros de Valor Retido no Mês</h3>
+            <p class="text-xs text-slate-500">Entradas e saídas lançadas no período selecionado.</p>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs sm:text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase border-b border-slate-200">
+                <tr>
+                  <th class="px-3 sm:px-4 py-3">Dia</th>
+                  <th class="px-3 sm:px-4 py-3">Tipo</th>
+                  <th class="px-3 sm:px-4 py-3 text-right">Valor</th>
+                  <th class="px-3 sm:px-4 py-3 text-right">Acumulado</th>
+                  <th class="px-3 sm:px-4 py-3 text-center">Ação</th>
+                </tr>
+              </thead>
+              <tbody id="retained-table-body" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- ABA 5: FECHAMENTO ANUAL & COMPARATIVOS                              -->
+    <!-- =================================================================== -->
+    <section id="tab-annual" class="hidden space-y-5 sm:space-y-6">
+
+      <div class="bg-white border border-slate-200/90 p-4 sm:p-6 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900">Fechamento Anual (<span id="close-year-label">2026</span>)</h2>
+          <p class="text-xs text-slate-500 mt-1">
+            Consolida todos os 12 meses do ano selecionado e grava no banco de dados JSON.
+          </p>
+        </div>
+        <button type="button" onclick="performYearClosing()" class="px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm shadow-sm transition shrink-0 cursor-pointer">
+          Gravar Fechamento de <span id="close-year-btn-label">2026</span>
+        </button>
+      </div>
+
+      <div class="bg-white border border-slate-200/90 p-4 sm:p-6 rounded-2xl shadow-sm">
+        <h3 class="text-sm sm:text-base font-bold text-slate-900 mb-4">Comparativo Anual (Entradas vs. Saídas vs. Cartão)</h3>
+        <div class="h-64 sm:h-72">
+          <canvas id="annual-comparison-chart"></canvas>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200">
+          <h3 class="text-sm sm:text-base font-bold text-slate-900">Histórico Consolidado por Ano</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-3 sm:px-5 py-3">Ano</th>
+                <th class="px-3 sm:px-5 py-3">Status</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Entradas</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Saídas</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Saldo Final</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Cartão</th>
+              </tr>
+            </thead>
+            <tbody id="annual-table-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200">
+          <h3 class="text-sm sm:text-base font-bold text-slate-900">Consulta Mensal do Ano <span id="query-year-label">2026</span></h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-3 sm:px-5 py-3">Mês</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Entradas</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Saídas</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Balanço</th>
+                <th class="px-3 sm:px-5 py-3 text-right">Fatura Cartão</th>
+              </tr>
+            </thead>
+            <tbody id="monthly-query-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL CONFIGURAÇÃO GOOGLE DRIVE / GOOGLE CLOUD OAUTH CLIENT ID        -->
+  <!-- ===================================================================== -->
+  <div id="gdrive-config-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 max-w-lg w-full shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Configurar Conexão com Google Drive</h3>
+        <button type="button" onclick="closeGoogleDriveConfigModal()" class="text-slate-400 hover:text-slate-700 text-sm cursor-pointer">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Para salvar automaticamente o arquivo <code class="bg-slate-100 px-1.5 py-0.5 rounded font-semibold">controle-gastos.json</code> na pasta <strong>Gastos Mensais</strong> do seu Google Drive, informe o <strong>ID do cliente OAuth 2.0 (Aplicativo da Web)</strong> gerado no Google Cloud Console.
+      </p>
+
+      <div class="bg-blue-50/80 border border-blue-200 rounded-xl p-3 space-y-1.5 text-xs text-blue-900">
+        <p class="font-semibold">Origem JavaScript autorizada (Authorized JavaScript origin):</p>
+        <div class="flex items-center gap-2">
+          <input type="text" id="current-js-origin" readonly class="w-full bg-white border border-blue-200 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-800" />
+          <button type="button" onclick="copyJsOrigin()" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shrink-0 cursor-pointer">
+            Copiar
+          </button>
+        </div>
+        <p class="text-[11px] text-blue-700">
+          No Google Cloud Console, cole exatamente este domínio raiz (sem barra no final) em <strong>Origens JavaScript autorizadas</strong>.
+        </p>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">ID do cliente OAuth 2.0 (Client ID)</label>
+          <input type="text" id="inp-google-client-id" placeholder="Ex: 1234567890-abcdefg.apps.googleusercontent.com" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500" />
+          <p class="text-[11px] text-slate-400 mt-1">Deve terminar obrigatoriamente em <code class="text-slate-600">.apps.googleusercontent.com</code></p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Nome da Pasta no Google Drive</label>
+          <input type="text" id="inp-gd-folder" value="Gastos Mensais" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-xs text-slate-900 focus:outline-none focus:border-blue-500" />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeGoogleDriveConfigModal()" class="px-4 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer">Cancelar</button>
+        <button type="button" onclick="saveGoogleDriveConfig()" class="px-4 py-2 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl cursor-pointer">
+          Salvar & Conectar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Saldo Inicial -->
+  <div id="initial-balance-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 max-w-sm w-full shadow-xl space-y-4">
+      <h3 class="text-base font-bold text-slate-900">Saldo Bancário Inicial (Pré-2026)</h3>
+      <p class="text-xs text-slate-500">
+        Informe o saldo exato da sua conta antes do primeiro lançamento de Janeiro/2026 para que o saldo incremental acompanhe seu banco.
+      </p>
+      <input type="number" id="inp-initial-balance" step="0.01" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-500" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeInitialBalanceModal()" class="px-4 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer">Cancelar</button>
+        <button type="button" onclick="saveInitialBalance()" class="px-4 py-2 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl cursor-pointer">Salvar Saldo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Exclusão de Compra Parcelada -->
+  <div id="delete-installment-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-xl space-y-4">
+      <h3 class="text-base font-bold text-slate-900">Excluir Compra Parcelada</h3>
+      <p id="delete-inst-text" class="text-xs text-slate-600"></p>
+      <div class="flex flex-col sm:flex-row justify-end gap-2 pt-2">
+        <button type="button" onclick="closeDeleteInstallmentModal()" class="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">
+          Cancelar
+        </button>
+        <button type="button" onclick="confirmDeleteSingleInstallment()" class="px-3.5 py-2 text-xs font-semibold bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-xl cursor-pointer">
+          Apenas este mês
+        </button>
+        <button type="button" onclick="confirmDeleteFutureInstallments()" class="px-3.5 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl cursor-pointer">
+          Esta e as próximas parcelas
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURAÇÃO GOOGLE IDENTITY SERVICES (OAUTH 2.0) & GOOGLE DRIVE API v3
+    // =========================================================================
+    const HARDCODED_GOOGLE_CLIENT_ID = "353868965311-gqriibdm8l9u62ea1rs4fk885ed6v0n4.apps.googleusercontent.com";
+    const DEFAULT_FOLDER = "Gastos Mensais";
+    const JSON_FILENAME = "controle-gastos.json";
+
+    const CONFIG_KEY = "controle_gastos_gdrive_cfg_v1";
+    const SESSION_TOKEN_KEY = "controle_gastos_gdrive_token_v1";
+    const SESSION_BUFFER_KEY = "controle_gastos_session_buffer_v1";
+    const LAST_MODIFIED_KEY = "controle_gastos_last_modified_v1";
+
+    const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+    let googleTokenClient = null;
+    let googleAccessToken = null;
+    let googleUserEmail = "";
+    let driveFolderId = null;
+    let driveFileId = null;
+    let syncTimer = null;
+    let isSyncing = false;
+
+    function getJsOrigin() {
+      return window.location.origin;
+    }
+
+    function loadGoogleDriveConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || "{}");
+        const savedClientId = (saved.clientId || "").trim();
+        const validSaved = savedClientId.endsWith(".apps.googleusercontent.com") ? savedClientId : "";
+        return {
+          clientId: validSaved || HARDCODED_GOOGLE_CLIENT_ID,
+          folder: (saved.folder || DEFAULT_FOLDER).trim() || DEFAULT_FOLDER
+        };
+      } catch (e) {
+        return { clientId: HARDCODED_GOOGLE_CLIENT_ID, folder: DEFAULT_FOLDER };
+      }
+    }
+
+    function saveGoogleDriveConfigValues(cfg) {
+      localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+    }
+
+    function saveSessionToken(token, expiresInSec, email) {
+      const expiresAt = Date.now() + Math.max(60, (Number(expiresInSec) || 3600) - 120) * 1000;
+      sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify({
+        token: token,
+        expiresAt: expiresAt,
+        email: email || ""
+      }));
+    }
+
+    function loadSessionToken() {
+      try {
+        const raw = sessionStorage.getItem(SESSION_TOKEN_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed.token || Date.now() >= parsed.expiresAt) {
+          sessionStorage.removeItem(SESSION_TOKEN_KEY);
+          return null;
+        }
+        return parsed;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function clearSessionToken() {
+      googleAccessToken = null;
+      googleUserEmail = "";
+      driveFolderId = null;
+      driveFileId = null;
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+
+    function validateGoogleClientId(clientId) {
+      if (!clientId) return "Informe o ID do cliente OAuth 2.0.";
+      if (clientId.startsWith("AIza")) {
+        return "Você colou uma Chave de API (AIza...). Utilize o ID do cliente OAuth 2.0 que termina em .apps.googleusercontent.com.";
+      }
+      if (clientId.startsWith("GOCSPX-")) {
+        return "Você colou a Chave secreta do cliente (GOCSPX-...). Utilize o ID do cliente OAuth 2.0 que termina em .apps.googleusercontent.com.";
+      }
+      if (!clientId.endsWith(".apps.googleusercontent.com")) {
+        return "Formato inválido: o ID do cliente OAuth 2.0 do Google deve terminar em .apps.googleusercontent.com.";
+      }
+      return null;
+    }
+
+    function initGoogleTokenClient(clientId) {
+      if (typeof google === "undefined" || !google.accounts || !google.accounts.oauth2) {
+        return false;
+      }
+      googleTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: GOOGLE_DRIVE_SCOPE,
+        callback: async function(tokenResponse) {
+          if (tokenResponse.error) {
+            console.error("Erro OAuth Google:", tokenResponse);
+            updateGoogleDriveStatusUI(
+              "error",
+              "Falha na autenticação Google",
+              tokenResponse.error_description || tokenResponse.error
+            );
+            return;
+          }
+          googleAccessToken = tokenResponse.access_token;
+          saveSessionToken(googleAccessToken, tokenResponse.expires_in, googleUserEmail);
+          await fetchGoogleUserInfo();
+          onGoogleAuthenticated();
+          await syncFromGoogleDrive(false);
+        }
+      });
+      return true;
+    }
+
+    async function initGoogleDriveAuth() {
+      const cfg = loadGoogleDriveConfig();
+      updateGoogleDriveStatusUI(
+        "disconnected",
+        "Google Drive Desconectado",
+        "Destino: Google Drive / " + cfg.folder + " / " + JSON_FILENAME
+      );
+
+      const existingSession = loadSessionToken();
+      if (existingSession && cfg.clientId) {
+        googleAccessToken = existingSession.token;
+        googleUserEmail = existingSession.email;
+        onGoogleAuthenticated();
+        await syncFromGoogleDrive(false);
+      }
+    }
+
+    async function signInGoogle() {
+      const cfg = loadGoogleDriveConfig();
+      const validationError = validateGoogleClientId(cfg.clientId);
+      if (validationError) {
+        openGoogleDriveConfigModal();
+        return;
+      }
+
+      if (!googleTokenClient) {
+        const ready = initGoogleTokenClient(cfg.clientId);
+        if (!ready) {
+          alert("A biblioteca de login do Google ainda está carregando. Aguarde 2 segundos e clique novamente.");
+          return;
+        }
+      }
+
+      try {
+        updateGoogleDriveStatusUI("syncing", "Autenticando no Google...", "Conclua o login na janela do Google...");
+        googleTokenClient.requestAccessToken({ prompt: "select_account" });
+      } catch (err) {
+        console.error("Erro ao abrir login Google:", err);
+        updateGoogleDriveStatusUI("error", "Erro ao conectar", err.message || "Falha ao iniciar autenticação.");
+      }
+    }
+
+    function signOutGoogle() {
+      const tokenToRevoke = googleAccessToken;
+      clearSessionToken();
+      sessionStorage.removeItem(SESSION_BUFFER_KEY);
+
+      if (tokenToRevoke && typeof google !== "undefined" && google.accounts && google.accounts.oauth2) {
+        try {
+          google.accounts.oauth2.revoke(tokenToRevoke, function() {});
+        } catch (e) {}
+      }
+
+      const cfg = loadGoogleDriveConfig();
+      document.getElementById("btn-gd-login").classList.remove("hidden");
+      document.getElementById("btn-gd-sync").classList.add("hidden");
+      document.getElementById("btn-gd-logout").classList.add("hidden");
+      document.getElementById("gd-user-badge").classList.add("hidden");
+
+      const modeBadge = document.getElementById("storage-mode-badge");
+      modeBadge.textContent = "Sessão Local Temporária";
+      modeBadge.className = "text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+
+      updateGoogleDriveStatusUI(
+        "disconnected",
+        "Google Drive Desconectado",
+        "Destino: Google Drive / " + cfg.folder + " / " + JSON_FILENAME
+      );
+    }
+
+    async function fetchGoogleUserInfo() {
+      if (!googleAccessToken) return;
+      try {
+        const res = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)", {
+          headers: { Authorization: "Bearer " + googleAccessToken }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.user) {
+            googleUserEmail = data.user.emailAddress || data.user.displayName || "";
+            const session = loadSessionToken();
+            if (session) {
+              session.email = googleUserEmail;
+              sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify(session));
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    function onGoogleAuthenticated() {
+      const cfg = loadGoogleDriveConfig();
+      document.getElementById("btn-gd-login").classList.add("hidden");
+      document.getElementById("btn-gd-sync").classList.remove("hidden");
+      document.getElementById("btn-gd-logout").classList.remove("hidden");
+
+      const userBadge = document.getElementById("gd-user-badge");
+      userBadge.textContent = googleUserEmail || "Conta Google Conectada";
+      userBadge.classList.remove("hidden");
+
+      const modeBadge = document.getElementById("storage-mode-badge");
+      modeBadge.textContent = "Google Drive Sincronizado";
+      modeBadge.className = "text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+
+      updateGoogleDriveStatusUI("connected", "Conectado ao Google Drive", "Pasta: " + cfg.folder + "/" + JSON_FILENAME);
+    }
+
+    function updateGoogleDriveStatusUI(state, title, subtitle) {
+      const dot = document.getElementById("gd-status-dot");
+      const titleEl = document.getElementById("gd-status-title");
+      const subEl = document.getElementById("gd-status-sub");
+
+      titleEl.textContent = title;
+      if (subtitle) subEl.textContent = subtitle;
+
+      if (state === "connected") {
+        dot.className = "w-3 h-3 rounded-full bg-emerald-500 shrink-0";
+      } else if (state === "syncing") {
+        dot.className = "w-3 h-3 rounded-full bg-blue-500 animate-pulse shrink-0";
+      } else if (state === "error") {
+        dot.className = "w-3 h-3 rounded-full bg-rose-500 shrink-0";
+      } else {
+        dot.className = "w-3 h-3 rounded-full bg-amber-400 shrink-0";
+      }
+    }
+
+    function escapeDriveQuery(str) {
+      return String(str).split("\\").join("\\\\").split("'").join("\\'");
+    }
+
+    async function handleDriveApiResponse(res) {
+      if (res.status === 401) {
+        clearSessionToken();
+        document.getElementById("btn-gd-login").classList.remove("hidden");
+        document.getElementById("btn-gd-sync").classList.add("hidden");
+        document.getElementById("btn-gd-logout").classList.add("hidden");
+        document.getElementById("gd-user-badge").classList.add("hidden");
+        throw new Error("Sessão do Google Drive expirou. Clique em 'Conectar Google Drive' para renovar (seus dados locais estão preservados na tela).");
+      }
+      return res;
+    }
+
+    async function ensureGoogleDriveFolder(folderName) {
+      if (driveFolderId) return driveFolderId;
+
+      const q = "name = '" + escapeDriveQuery(folderName) + "' and mimeType = 'application/vnd.google-apps.folder' and trashed = false and 'root' in parents";
+      const searchRes = await handleDriveApiResponse(
+        await fetch("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(q) + "&fields=files(id,name)&spaces=drive", {
+          headers: { Authorization: "Bearer " + googleAccessToken }
+        })
+      );
+
+      if (!searchRes.ok) {
+        throw new Error("Erro HTTP " + searchRes.status + " ao buscar pasta \"" + folderName + "\" no Google Drive.");
+      }
+
+      const searchData = await searchRes.json();
+      if (searchData.files && searchData.files.length > 0) {
+        driveFolderId = searchData.files[0].id;
+        return driveFolderId;
+      }
+
+      const createRes = await handleDriveApiResponse(
+        await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + googleAccessToken,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            name: folderName,
+            mimeType: "application/vnd.google-apps.folder"
+          })
+        })
+      );
+
+      if (!createRes.ok) {
+        throw new Error("Não foi possível criar a pasta \"" + folderName + "\" no Google Drive.");
+      }
+
+      const createdFolder = await createRes.json();
+      driveFolderId = createdFolder.id;
+      return driveFolderId;
+    }
+
+    async function findJsonFileInFolder(folderId) {
+      const q = "name = '" + escapeDriveQuery(JSON_FILENAME) + "' and '" + folderId + "' in parents and trashed = false";
+      const res = await handleDriveApiResponse(
+        await fetch("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(q) + "&fields=files(id,name,modifiedTime)&spaces=drive", {
+          headers: { Authorization: "Bearer " + googleAccessToken }
+        })
+      );
+
+      if (!res.ok) {
+        throw new Error("Erro HTTP " + res.status + " ao localizar " + JSON_FILENAME + " no Google Drive.");
+      }
+
+      const data = await res.json();
+      if (data.files && data.files.length > 0) {
+        driveFileId = data.files[0].id;
+        return driveFileId;
+      }
+      driveFileId = null;
+      return null;
+    }
+
+    function normalizeYearsList(yearsArr) {
+      const base = Array.isArray(yearsArr) && yearsArr.length > 0
+        ? yearsArr.map(String)
+        : ["2026", "2027", "2028", "2029", "2030"];
+      if (!base.includes("2026")) {
+        base.unshift("2026");
+      }
+      return [...new Set(base)].sort();
+    }
+
+    // =========================================================================
+    // 2. MEMÓRIA DO ÚLTIMO PONTO MODIFICADO (JSON + LOCALSTORAGE + DETECÇÃO)
+    // =========================================================================
+    function recordLastModifiedPoint(attachToDb) {
+      const point = {
+        year: selectedYear,
+        month: selectedMonth,
+        tab: currentTab,
+        updatedAt: new Date().toISOString()
+      };
+      try {
+        localStorage.setItem(LAST_MODIFIED_KEY, JSON.stringify(point));
+      } catch (e) {}
+      if (attachToDb && db) {
+        db.lastModifiedPeriod = point;
+      }
+      updateLastModifiedBadge(point);
+    }
+
+    function applyRestoredPoint(point) {
+      if (!point || !point.year || !point.month) return false;
+      const yNum = parseInt(point.year, 10);
+      if (isNaN(yNum) || yNum < 2026) return false;
+      selectedYear = String(point.year);
+      selectedMonth = String(point.month).padStart(2, "0");
+      if (point.tab && ["bank", "card", "installments", "retained", "annual"].includes(point.tab)) {
+        currentTab = point.tab;
+      }
+      updateLastModifiedBadge(point);
+      return true;
+    }
+
+    function updateLastModifiedBadge(point) {
+      const badge = document.getElementById("last-mod-badge");
+      if (!badge) return;
+      if (!point || !point.year || !point.month) {
+        badge.classList.add("hidden");
+        return;
+      }
+      badge.textContent = "Última alteração: " + String(point.month).padStart(2, "0") + "/" + point.year;
+      badge.classList.remove("hidden");
+    }
+
+    function detectLatestActivePeriodFromDb(database) {
+      if (!database || !database.months) return null;
+      const keys = Object.keys(database.months).sort().reverse();
+      for (let i = 0; i < keys.length; i++) {
+        const ym = keys[i];
+        const m = database.months[ym];
+        if (!m) continue;
+        const hasBankTx = Array.isArray(m.transactions) && m.transactions.length > 0;
+        const hasConfirmedFixed = Array.isArray(m.fixedInstances) && m.fixedInstances.some(function(f) { return f.confirmed; });
+        const hasCardTx = Array.isArray(m.cardTransactions) && m.cardTransactions.length > 0;
+        const hasRetained = Array.isArray(m.retainedTransactions) && m.retainedTransactions.length > 0;
+        if (hasBankTx || hasConfirmedFixed || hasCardTx || hasRetained) {
+          const parts = ym.split("-");
+          return { year: parts[0], month: parts[1], tab: "bank" };
+        }
+      }
+      if (Array.isArray(database.creditCardInstallmentPlans) && database.creditCardInstallmentPlans.length > 0) {
+        const latestPlan = [...database.creditCardInstallmentPlans].sort(function(a, b) {
+          return String(b.startYm || "").localeCompare(String(a.startYm || ""));
+        })[0];
+        if (latestPlan && latestPlan.startYm) {
+          const parts = latestPlan.startYm.split("-");
+          return { year: parts[0], month: parts[1], tab: "installments" };
+        }
+      }
+      return null;
+    }
+
+    async function syncFromGoogleDrive(isManualRefresh) {
+      if (!googleAccessToken) return;
+      const cfg = loadGoogleDriveConfig();
+      isSyncing = true;
+      updateGoogleDriveStatusUI("syncing", "Carregando do Google Drive...", "Lendo " + cfg.folder + "/" + JSON_FILENAME + "...");
+
+      try {
+        const folderId = await ensureGoogleDriveFolder(cfg.folder);
+        const fileId = await findJsonFileInFolder(folderId);
+
+        if (fileId) {
+          const fileRes = await handleDriveApiResponse(
+            await fetch("https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media", {
+              headers: { Authorization: "Bearer " + googleAccessToken }
+            })
+          );
+
+          if (!fileRes.ok) {
+            throw new Error("Erro HTTP " + fileRes.status + " ao baixar " + JSON_FILENAME + ".");
+          }
+
+          const remoteData = await fileRes.json();
+          if (remoteData && typeof remoteData === "object") {
+            if (!Array.isArray(remoteData.creditCardInstallmentPlans)) {
+              remoteData.creditCardInstallmentPlans = [];
+            }
+            if (!remoteData.months) remoteData.months = {};
+            if (!remoteData.closedYears) remoteData.closedYears = {};
+            remoteData.years = normalizeYearsList(remoteData.years);
+
+            db = remoteData;
+
+            if (db.lastModifiedPeriod && applyRestoredPoint(db.lastModifiedPeriod)) {
+              try {
+                localStorage.setItem(LAST_MODIFIED_KEY, JSON.stringify(db.lastModifiedPeriod));
+              } catch (e) {}
+            } else {
+              const detected = detectLatestActivePeriodFromDb(db);
+              if (detected && applyRestoredPoint(detected)) {
+                try {
+                  localStorage.setItem(LAST_MODIFIED_KEY, JSON.stringify(detected));
+                } catch (e) {}
+              }
+            }
+
+            sessionStorage.setItem(SESSION_BUFFER_KEY, JSON.stringify(db));
+            populateYearSelector();
+            document.getElementById("select-month").value = selectedMonth;
+            ensureMonthExists(selectedYear + "-" + selectedMonth);
+            switchTab(currentTab);
+            renderAll();
+          }
+
+          const nowStr = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+          updateGoogleDriveStatusUI("connected", "Sincronizado com Google Drive", cfg.folder + "/" + JSON_FILENAME + " • Atualizado às " + nowStr);
+        } else {
+          db = createEmptyDatabase();
+          ensureMonthExists(selectedYear + "-" + selectedMonth);
+          renderAll();
+          await pushToGoogleDrive();
+        }
+      } catch (err) {
+        console.error("Erro ao ler Google Drive:", err);
+        updateGoogleDriveStatusUI("error", "Erro no Google Drive", err.message || "Falha na comunicação.");
+        if (isManualRefresh) alert(err.message || "Erro ao sincronizar com Google Drive.");
+      } finally {
+        isSyncing = false;
+      }
+    }
+
+    async function pushToGoogleDrive() {
+      if (!googleAccessToken) return;
+      const cfg = loadGoogleDriveConfig();
+      isSyncing = true;
+      updateGoogleDriveStatusUI("syncing", "Salvando no Google Drive...", "Gravando em " + cfg.folder + "/" + JSON_FILENAME + "...");
+
+      try {
+        const folderId = await ensureGoogleDriveFolder(cfg.folder);
+        if (!driveFileId) {
+          await findJsonFileInFolder(folderId);
+        }
+
+        const jsonContent = JSON.stringify(db, null, 2);
+
+        if (driveFileId) {
+          const patchRes = await handleDriveApiResponse(
+            await fetch("https://www.googleapis.com/upload/drive/v3/files/" + driveFileId + "?uploadType=media", {
+              method: "PATCH",
+              headers: {
+                Authorization: "Bearer " + googleAccessToken,
+                "Content-Type": "application/json"
+              },
+              body: jsonContent
+            })
+          );
+
+          if (patchRes.status === 404) {
+            driveFileId = null;
+            return await pushToGoogleDrive();
+          }
+
+          if (!patchRes.ok) {
+            throw new Error("Erro HTTP " + patchRes.status + " ao atualizar arquivo no Google Drive.");
+          }
+        } else {
+          const boundary = "-------314159265358979323846";
+          const delimiter = "\r\n--" + boundary + "\r\n";
+          const closeDelim = "\r\n--" + boundary + "--";
+          const metadata = {
+            name: JSON_FILENAME,
+            mimeType: "application/json",
+            parents: [folderId]
+          };
+
+          const multipartBody =
+            delimiter +
+            "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+            JSON.stringify(metadata) +
+            delimiter +
+            "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+            jsonContent +
+            closeDelim;
+
+          const createRes = await handleDriveApiResponse(
+            await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + googleAccessToken,
+                "Content-Type": "multipart/related; boundary=\"" + boundary + "\""
+              },
+              body: multipartBody
+            })
+          );
+
+          if (!createRes.ok) {
+            throw new Error("Erro HTTP " + createRes.status + " ao criar arquivo no Google Drive.");
+          }
+
+          const created = await createRes.json();
+          driveFileId = created.id;
+        }
+
+        const nowStr = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        updateGoogleDriveStatusUI("connected", "Salvo no Google Drive", cfg.folder + "/" + JSON_FILENAME + " • Salvo às " + nowStr);
+      } catch (err) {
+        console.error("Erro ao salvar no Google Drive:", err);
+        updateGoogleDriveStatusUI("error", "Falha ao salvar no Google Drive", err.message || "Clique em Conectar ou Atualizar.");
+      } finally {
+        isSyncing = false;
+      }
+    }
+
+    // Modal de Configuração Google Drive
+    function openGoogleDriveConfigModal() {
+      const cfg = loadGoogleDriveConfig();
+      document.getElementById("current-js-origin").value = getJsOrigin();
+      document.getElementById("inp-google-client-id").value = cfg.clientId;
+      document.getElementById("inp-gd-folder").value = cfg.folder;
+      document.getElementById("gdrive-config-modal").classList.remove("hidden");
+    }
+
+    function closeGoogleDriveConfigModal() {
+      document.getElementById("gdrive-config-modal").classList.add("hidden");
+    }
+
+    function copyJsOrigin() {
+      const inp = document.getElementById("current-js-origin");
+      inp.select();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(inp.value);
+      } else {
+        document.execCommand("copy");
+      }
+      alert("Origem copiada! Cole-a em 'Origens JavaScript autorizadas' no Google Cloud Console.");
+    }
+
+    async function saveGoogleDriveConfig() {
+      const clientId = document.getElementById("inp-google-client-id").value.trim();
+      const folder = document.getElementById("inp-gd-folder").value.trim() || DEFAULT_FOLDER;
+
+      const validationError = validateGoogleClientId(clientId);
+      if (validationError) {
+        alert(validationError);
+        return;
+      }
+
+      saveGoogleDriveConfigValues({ clientId: clientId, folder: folder });
+      closeGoogleDriveConfigModal();
+      googleTokenClient = null;
+      driveFolderId = null;
+      driveFileId = null;
+      await signInGoogle();
+    }
+
+    // =========================================================================
+    // 3. CAMADA DE PERSISTÊNCIA (SESSION BUFFER + AUTO-SAVE GOOGLE DRIVE)
+    // =========================================================================
+    function createEmptyDatabase() {
+      return {
+        version: "3.2",
+        initialBalance: 0,
+        years: ["2026", "2027", "2028", "2029", "2030"],
+        fixedTemplates: [],
+        creditCardFixedTemplates: [],
+        creditCardInstallmentPlans: [],
+        months: {},
+        closedYears: {},
+        lastModifiedPeriod: null
+      };
+    }
+
+    const StorageService = {
+      load: function() {
+        const raw = sessionStorage.getItem(SESSION_BUFFER_KEY);
+        if (!raw) {
+          const fresh = createEmptyDatabase();
+          sessionStorage.setItem(SESSION_BUFFER_KEY, JSON.stringify(fresh));
+          return fresh;
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed.creditCardInstallmentPlans)) {
+            parsed.creditCardInstallmentPlans = [];
+          }
+          parsed.years = normalizeYearsList(parsed.years);
+          return parsed;
+        } catch (e) {
+          return createEmptyDatabase();
+        }
+      },
+      save: function(data, recordModification) {
+        if (recordModification !== false) {
+          recordLastModifiedPoint(true);
+        }
+        sessionStorage.setItem(SESSION_BUFFER_KEY, JSON.stringify(data));
+        if (googleAccessToken) {
+          clearTimeout(syncTimer);
+          syncTimer = setTimeout(function() {
+            pushToGoogleDrive();
+          }, 700);
+        }
+      }
+    };
+
+    // =========================================================================
+    // 4. ESTADO DA APLICAÇÃO
+    // =========================================================================
+    let db = StorageService.load();
+    let selectedYear = "2026";
+    let selectedMonth = "01";
+    let currentTab = "bank";
+    let annualChart = null;
+    let pendingDeleteInstallment = null;
+
+    const MONTH_NAMES = {
+      "01": "Janeiro", "02": "Fevereiro", "03": "Março", "04": "Abril",
+      "05": "Maio", "06": "Junho", "07": "Julho", "08": "Agosto",
+      "09": "Setembro", "10": "Outubro", "11": "Novembro", "12": "Dezembro"
+    };
+
+    window.addEventListener("DOMContentLoaded", async function() {
+      let restored = false;
+      if (db.lastModifiedPeriod) {
+        restored = applyRestoredPoint(db.lastModifiedPeriod);
+      }
+      if (!restored) {
+        try {
+          const savedLocalPoint = JSON.parse(localStorage.getItem(LAST_MODIFIED_KEY) || "null");
+          if (savedLocalPoint) {
+            restored = applyRestoredPoint(savedLocalPoint);
+          }
+        } catch (e) {}
+      }
+
+      populateYearSelector();
+      document.getElementById("select-month").value = selectedMonth;
+      ensureMonthExists(selectedYear + "-" + selectedMonth);
+      switchTab(currentTab);
+      renderAll();
+      await initGoogleDriveAuth();
+    });
+
+    function toggleToolsMenu() {
+      document.getElementById("tools-dropdown").classList.toggle("hidden");
+    }
+
+    // =========================================================================
+    // 5. CONTROLE DE PERÍODOS E REPLICAÇÃO DE FIXOS
+    // =========================================================================
+    function populateYearSelector() {
+      const sel = document.getElementById("select-year");
+      db.years = normalizeYearsList(db.years);
+      sel.innerHTML = db.years.map(function(y) {
+        return '<option value="' + y + '">' + y + '</option>';
+      }).join("");
+      if (!db.years.includes(selectedYear)) {
+        selectedYear = db.years[0];
+      }
+      sel.value = selectedYear;
+    }
+
+    function addNextYear() {
+      const lastYear = parseInt(db.years[db.years.length - 1], 10);
+      const nextYear = String(lastYear + 1);
+      if (!db.years.includes(nextYear)) db.years.push(nextYear);
+      selectedYear = nextYear;
+      populateYearSelector();
+      ensureMonthExists(selectedYear + "-" + selectedMonth);
+      StorageService.save(db, false);
+      renderAll();
+    }
+
+    function stepMonth(delta) {
+      const next = addMonthsToYm(selectedYear + "-" + selectedMonth, delta);
+      if (parseInt(next.year, 10) < 2026) return;
+      selectedYear = next.year;
+      selectedMonth = next.month;
+      const created = ensureMonthExists(next.ym);
+      populateYearSelector();
+      document.getElementById("select-month").value = selectedMonth;
+      if (created) StorageService.save(db, false);
+      renderAll();
+    }
+
+    function changePeriod() {
+      selectedYear = document.getElementById("select-year").value;
+      selectedMonth = document.getElementById("select-month").value;
+      const changed = ensureMonthExists(selectedYear + "-" + selectedMonth);
+      if (changed) StorageService.save(db, false);
+      renderAll();
+    }
+
+    function addMonthsToYm(ym, offsetMonths) {
+      const parts = ym.split("-");
+      const totalMonths = parseInt(parts[0], 10) * 12 + (parseInt(parts[1], 10) - 1) + offsetMonths;
+      const newYear = String(Math.floor(totalMonths / 12));
+      const newMonth = String((totalMonths % 12) + 1).padStart(2, "0");
+      return { year: newYear, month: newMonth, ym: newYear + "-" + newMonth };
+    }
+
+    function diffMonthsYm(startYm, targetYm) {
+      const s = startYm.split("-").map(Number);
+      const t = targetYm.split("-").map(Number);
+      return (t[0] - s[0]) * 12 + (t[1] - s[1]);
+    }
+
+    function ensureMonthExists(ym) {
+      let modified = false;
+      const yearPart = ym.split("-")[0];
+      if (!db.years.includes(yearPart)) {
+        db.years.push(yearPart);
+        db.years.sort();
+        modified = true;
+      }
+
+      if (!db.months[ym]) {
+        db.months[ym] = {
+          transactions: [],
+          fixedInstances: [],
+          cardTransactions: [],
+          cardFixedInstances: [],
+          retainedTransactions: []
+        };
+        modified = true;
+      }
+
+      const m = db.months[ym];
+      if (!m.retainedTransactions) {
+        m.retainedTransactions = [];
+        modified = true;
+      }
+
+      db.fixedTemplates.forEach(function(tpl) {
+        if (!m.fixedInstances.some(function(inst) { return inst.templateId === tpl.id; })) {
+          m.fixedInstances.push({
+            templateId: tpl.id,
+            name: tpl.name,
+            day: tpl.day,
+            amount: tpl.defaultAmount,
+            confirmed: false
+          });
+          modified = true;
+        }
+      });
+
+      db.creditCardFixedTemplates.forEach(function(tpl) {
+        if (!m.cardFixedInstances.some(function(inst) { return inst.templateId === tpl.id; })) {
+          m.cardFixedInstances.push({
+            templateId: tpl.id,
+            name: tpl.name,
+            day: tpl.day,
+            amount: tpl.defaultAmount,
+            active: true
+          });
+          modified = true;
+        }
+      });
+
+      return modified;
+    }
+
+    function resetAllData() {
+      if (!confirm("Deseja limpar todos os lançamentos e começar do zero?")) return;
+      db = createEmptyDatabase();
+      selectedYear = "2026";
+      selectedMonth = "01";
+      currentTab = "bank";
+      localStorage.removeItem(LAST_MODIFIED_KEY);
+      document.getElementById("select-month").value = "01";
+      populateYearSelector();
+      ensureMonthExists("2026-01");
+      StorageService.save(db, true);
+      switchTab("bank");
+      renderAll();
+    }
+
+    // =========================================================================
+    // 6. CÁLCULO DINÂMICO DE PARCELAS DO CARTÃO (MÊS A MÊS ATÉ QUITAÇÃO)
+    // =========================================================================
+    function getInstallmentItemsForMonth(ym) {
+      const items = [];
+      (db.creditCardInstallmentPlans || []).forEach(function(plan) {
+        const startInst = Number(plan.startInstallment) || 1;
+        const totalInst = Number(plan.installmentTotal) || 1;
+        const offset = diffMonthsYm(plan.startYm, ym);
+        const currentInst = startInst + offset;
+        const isExcluded = Array.isArray(plan.excludedMonths) && plan.excludedMonths.includes(ym);
+
+        if (currentInst >= startInst && currentInst <= totalInst && !isExcluded) {
+          items.push({
+            id: "plan_inst_" + plan.id + "_" + ym,
+            planId: plan.id,
+            day: plan.day,
+            description: plan.description,
+            installmentCurrent: currentInst,
+            installmentTotal: totalInst,
+            remainingAfterThis: totalInst - currentInst,
+            amount: Number(plan.installmentAmount) || 0,
+            isPlanItem: true
+          });
+        }
+      });
+      return items;
+    }
+
+    function getAllCardVariableItemsForMonth(ym) {
+      const m = db.months[ym];
+      const oneOffItems = (m && Array.isArray(m.cardTransactions) ? m.cardTransactions : [])
+        .filter(function(t) { return !t.planId; })
+        .map(function(t) {
+          return {
+            id: t.id,
+            planId: null,
+            day: t.day,
+            description: t.description,
+            installmentCurrent: 1,
+            installmentTotal: 1,
+            remainingAfterThis: 0,
+            amount: Number(t.amount) || 0,
+            isPlanItem: false
+          };
+        });
+
+      const planItems = getInstallmentItemsForMonth(ym);
+      return oneOffItems.concat(planItems).sort(function(a, b) { return a.day - b.day; });
+    }
+
+    // =========================================================================
+    // 7. CÁLCULO INCREMENTAL: CONTA BANCÁRIA, CARTÃO E VALOR RETIDO
+    // =========================================================================
+    function getMonthBankSummary(ym) {
+      const m = db.months[ym];
+      if (!m) return { totalIn: 0, totalOutConfirmed: 0, pendingFixed: 0 };
+
+      let totalIn = 0;
+      let totalOutConfirmed = 0;
+      let pendingFixed = 0;
+
+      m.transactions.forEach(function(t) {
+        if (t.type === "in") totalIn += t.amount;
+        else totalOutConfirmed += t.amount;
+      });
+
+      m.fixedInstances.forEach(function(f) {
+        if (f.confirmed) totalOutConfirmed += f.amount;
+        else pendingFixed += f.amount;
+      });
+
+      return { totalIn: totalIn, totalOutConfirmed: totalOutConfirmed, pendingFixed: pendingFixed };
+    }
+
+    function getMonthCardTotal(ym) {
+      const m = db.months[ym];
+      const fixedSum = m ? m.cardFixedInstances.filter(function(f) { return f.active; }).reduce(function(s, f) { return s + f.amount; }, 0) : 0;
+      const varSum = getAllCardVariableItemsForMonth(ym).reduce(function(s, t) { return s + t.amount; }, 0);
+      return fixedSum + varSum;
+    }
+
+    function getMonthRetainedSummary(ym) {
+      const m = db.months[ym];
+      if (!m || !m.retainedTransactions) return { retIn: 0, retOut: 0 };
+      let retIn = 0;
+      let retOut = 0;
+      m.retainedTransactions.forEach(function(r) {
+        if (r.type === "in") retIn += r.amount;
+        else retOut += r.amount;
+      });
+      return { retIn: retIn, retOut: retOut };
+    }
+
+    function calculateIncrementalBalances(targetYm) {
+      const allKeys = [...new Set(Object.keys(db.months).concat([targetYm]))].sort();
+      let runningBalance = Number(db.initialBalance) || 0;
+      let prevBalance = runningBalance;
+
+      let runningRetained = 0;
+      let prevRetained = 0;
+
+      for (let i = 0; i < allKeys.length; i++) {
+        const ym = allKeys[i];
+        if (ym === targetYm) {
+          prevBalance = runningBalance;
+          prevRetained = runningRetained;
+        }
+        const bank = getMonthBankSummary(ym);
+        runningBalance = runningBalance + bank.totalIn - bank.totalOutConfirmed;
+
+        const ret = getMonthRetainedSummary(ym);
+        runningRetained = runningRetained + ret.retIn - ret.retOut;
+
+        if (ym === targetYm) break;
+      }
+
+      const currentSummary = getMonthBankSummary(targetYm);
+      const currentBalance = prevBalance + currentSummary.totalIn - currentSummary.totalOutConfirmed;
+      const cardTotal = getMonthCardTotal(targetYm);
+
+      const retSummary = getMonthRetainedSummary(targetYm);
+      const currentRetained = prevRetained + retSummary.retIn - retSummary.retOut;
+
+      return {
+        prevBalance: prevBalance,
+        monthIn: currentSummary.totalIn,
+        monthOut: currentSummary.totalOutConfirmed,
+        pendingFixed: currentSummary.pendingFixed,
+        currentBalance: currentBalance,
+        cardTotal: cardTotal,
+        estimatedAfterCard: currentBalance - cardTotal,
+        prevRetained: prevRetained,
+        retMonthIn: retSummary.retIn,
+        retMonthOut: retSummary.retOut,
+        currentRetained: currentRetained,
+        estimatedAfterRetained: currentBalance - currentRetained
+      };
+    }
+
+    // =========================================================================
+    // 8. OPERAÇÕES DA CONTA BANCÁRIA & GASTOS FIXOS
+    // =========================================================================
+    function toggleFixedForm() {
+      document.getElementById("new-fixed-form").classList.toggle("hidden");
+    }
+
+    function createFixedTemplate(e) {
+      e.preventDefault();
+      const tpl = {
+        id: "fix_" + Date.now(),
+        name: document.getElementById("fix-name").value.trim(),
+        defaultAmount: parseFloat(document.getElementById("fix-amount").value),
+        day: parseInt(document.getElementById("fix-day").value, 10)
+      };
+      db.fixedTemplates.push(tpl);
+
+      const currentYm = selectedYear + "-" + selectedMonth;
+      Object.keys(db.months).forEach(function(ym) {
+        if (ym >= currentYm) {
+          db.months[ym].fixedInstances.push({
+            templateId: tpl.id,
+            name: tpl.name,
+            day: tpl.day,
+            amount: tpl.defaultAmount,
+            confirmed: false
+          });
+        }
+      });
+
+      e.target.reset();
+      toggleFixedForm();
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function toggleFixedConfirmation(templateId) {
+      const ym = selectedYear + "-" + selectedMonth;
+      const inst = db.months[ym].fixedInstances.find(function(f) { return f.templateId === templateId; });
+      if (!inst) return;
+      inst.confirmed = !inst.confirmed;
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function updateFixedInstanceAmount(templateId, newValue) {
+      const val = parseFloat(newValue);
+      if (isNaN(val) || val < 0) return;
+      const ym = selectedYear + "-" + selectedMonth;
+      const inst = db.months[ym].fixedInstances.find(function(f) { return f.templateId === templateId; });
+      if (!inst) return;
+      inst.amount = val;
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function deleteFixedTemplate(templateId) {
+      if (!confirm("Remover este gasto fixo nominal dos próximos meses?")) return;
+      db.fixedTemplates = db.fixedTemplates.filter(function(t) { return t.id !== templateId; });
+      const currentYm = selectedYear + "-" + selectedMonth;
+      Object.keys(db.months).forEach(function(ym) {
+        if (ym >= currentYm) {
+          db.months[ym].fixedInstances = db.months[ym].fixedInstances.filter(function(f) { return f.templateId !== templateId; });
+        }
+      });
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function addBankTransaction(e) {
+      e.preventDefault();
+      const ym = selectedYear + "-" + selectedMonth;
+      const type = document.getElementById("tx-type").value;
+      const rawDesc = document.getElementById("tx-desc").value.trim();
+
+      db.months[ym].transactions.push({
+        id: "tx_" + Date.now(),
+        type: type,
+        day: parseInt(document.getElementById("tx-day").value, 10),
+        description: rawDesc || (type === "in" ? "Entrada" : "Saída"),
+        amount: parseFloat(document.getElementById("tx-amount").value)
+      });
+
+      document.getElementById("tx-desc").value = "";
+      document.getElementById("tx-amount").value = "";
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function deleteBankTransaction(id) {
+      if (!confirm("Excluir esta movimentação?")) return;
+      const ym = selectedYear + "-" + selectedMonth;
+      db.months[ym].transactions = db.months[ym].transactions.filter(function(t) { return t.id !== id; });
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    // =========================================================================
+    // 9. OPERAÇÕES DO CARTÃO DE CRÉDITO (PARCELAMENTO AUTOMÁTICO)
+    // =========================================================================
+    function toggleCCFixedForm() {
+      document.getElementById("new-cc-fixed-form").classList.toggle("hidden");
+    }
+
+    function createCCFixedTemplate(e) {
+      e.preventDefault();
+      const tpl = {
+        id: "ccfix_" + Date.now(),
+        name: document.getElementById("cc-fix-name").value.trim(),
+        defaultAmount: parseFloat(document.getElementById("cc-fix-amount").value),
+        day: parseInt(document.getElementById("cc-fix-day").value, 10)
+      };
+      db.creditCardFixedTemplates.push(tpl);
+
+      const currentYm = selectedYear + "-" + selectedMonth;
+      Object.keys(db.months).forEach(function(ym) {
+        if (ym >= currentYm) {
+          db.months[ym].cardFixedInstances.push({
+            templateId: tpl.id,
+            name: tpl.name,
+            day: tpl.day,
+            amount: tpl.defaultAmount,
+            active: true
+          });
+        }
+      });
+
+      e.target.reset();
+      toggleCCFixedForm();
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function toggleCCFixedActive(templateId) {
+      const ym = selectedYear + "-" + selectedMonth;
+      const inst = db.months[ym].cardFixedInstances.find(function(f) { return f.templateId === templateId; });
+      if (!inst) return;
+      inst.active = !inst.active;
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function updateCCFixedAmount(templateId, newVal) {
+      const val = parseFloat(newVal);
+      if (isNaN(val) || val < 0) return;
+      const ym = selectedYear + "-" + selectedMonth;
+      const inst = db.months[ym].cardFixedInstances.find(function(f) { return f.templateId === templateId; });
+      if (!inst) return;
+      inst.amount = val;
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function deleteCCFixedTemplate(templateId) {
+      if (!confirm("Remover este débito automático do cartão?")) return;
+      db.creditCardFixedTemplates = db.creditCardFixedTemplates.filter(function(t) { return t.id !== templateId; });
+      const currentYm = selectedYear + "-" + selectedMonth;
+      Object.keys(db.months).forEach(function(ym) {
+        if (ym >= currentYm) {
+          db.months[ym].cardFixedInstances = db.months[ym].cardFixedInstances.filter(function(f) { return f.templateId !== templateId; });
+        }
+      });
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function handleCCDescInput() {
+      const desc = document.getElementById("cc-tx-desc").value;
+      const match = desc.match(/(?:^|\s|\()(\d{1,2})\s*\/\s*(\d{1,2})(?:\)|$|\s)/);
+      if (match) {
+        const cur = parseInt(match[1], 10);
+        const tot = parseInt(match[2], 10);
+        if (tot >= 2 && tot <= 60 && cur >= 1 && cur <= tot) {
+          document.getElementById("cc-tx-inst-current").value = cur;
+          document.getElementById("cc-tx-installments").value = tot;
+        }
+      }
+      updateInstallmentPreview();
+    }
+
+    function updateInstallmentPreview() {
+      const curInput = document.getElementById("cc-tx-inst-current");
+      const totInput = document.getElementById("cc-tx-installments");
+      let cur = Math.max(1, parseInt(curInput.value, 10) || 1);
+      let tot = Math.max(1, parseInt(totInput.value, 10) || 1);
+
+      if (cur > tot) {
+        tot = cur;
+        totInput.value = tot;
+      }
+
+      const unitVal = parseFloat(document.getElementById("cc-tx-amount").value) || 0;
+      const bar = document.getElementById("installment-preview-bar");
+      const remainingMonths = tot - cur;
+
+      if (tot > 1 && unitVal > 0) {
+        const endPeriod = addMonthsToYm(selectedYear + "-" + selectedMonth, remainingMonths);
+        document.getElementById("installment-preview-text").textContent =
+          remainingMonths > 0
+            ? "Parcela " + cur + "/" + tot + " neste mês + " + remainingMonths + " automática(s) até " + endPeriod.month + "/" + endPeriod.year
+            : "Última parcela (" + cur + "/" + tot + ") — será quitada neste mês";
+        document.getElementById("installment-preview-total").textContent =
+          "Restante: " + formatBRL((remainingMonths + 1) * unitVal);
+        bar.classList.remove("hidden");
+      } else {
+        bar.classList.add("hidden");
+      }
+    }
+
+    function addCCTransaction(e) {
+      e.preventDefault();
+      const startYm = selectedYear + "-" + selectedMonth;
+      const day = parseInt(document.getElementById("cc-tx-day").value, 10);
+      const rawDesc = document.getElementById("cc-tx-desc").value.trim();
+      const startInstallment = Math.max(1, parseInt(document.getElementById("cc-tx-inst-current").value, 10) || 1);
+      const installmentTotal = Math.max(startInstallment, parseInt(document.getElementById("cc-tx-installments").value, 10) || 1);
+      const installmentAmount = parseFloat(document.getElementById("cc-tx-amount").value);
+
+      const defaultDesc = installmentTotal > 1 ? "Compra Parcelada" : "Compra no Cartão";
+      const description = rawDesc || defaultDesc;
+
+      const createdBanner = document.getElementById("installment-created-banner");
+
+      if (installmentTotal > 1) {
+        const planId = "plan_" + Date.now();
+        db.creditCardInstallmentPlans.push({
+          id: planId,
+          startYm: startYm,
+          startInstallment: startInstallment,
+          installmentTotal: installmentTotal,
+          day: day,
+          description: description,
+          installmentAmount: installmentAmount,
+          excludedMonths: []
+        });
+
+        const remainingMonths = installmentTotal - startInstallment;
+        for (let i = 0; i <= remainingMonths; i++) {
+          const target = addMonthsToYm(startYm, i);
+          ensureMonthExists(target.ym);
+        }
+
+        if (remainingMonths > 0) {
+          const endPeriod = addMonthsToYm(startYm, remainingMonths);
+          document.getElementById("installment-created-text").textContent =
+            "Parcela " + startInstallment + "/" + installmentTotal + " lançada! Segue automaticamente até " + endPeriod.month + "/" + endPeriod.year + ".";
+          createdBanner.classList.remove("hidden");
+        } else {
+          createdBanner.classList.add("hidden");
+        }
+      } else {
+        ensureMonthExists(startYm);
+        db.months[startYm].cardTransactions.push({
+          id: "cctx_" + Date.now(),
+          day: day,
+          description: description,
+          amount: installmentAmount
+        });
+        createdBanner.classList.add("hidden");
+      }
+
+      populateYearSelector();
+      document.getElementById("cc-tx-desc").value = "";
+      document.getElementById("cc-tx-inst-current").value = "1";
+      document.getElementById("cc-tx-installments").value = "1";
+      document.getElementById("cc-tx-amount").value = "";
+      updateInstallmentPreview();
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function deleteCCTransaction(id, planId) {
+      const ym = selectedYear + "-" + selectedMonth;
+
+      if (planId) {
+        const plan = db.creditCardInstallmentPlans.find(function(p) { return p.id === planId; });
+        if (!plan) return;
+        const startInst = Number(plan.startInstallment) || 1;
+        const totalInst = Number(plan.installmentTotal) || 1;
+        const offset = diffMonthsYm(plan.startYm, ym);
+        const currentInst = Math.min(totalInst, Math.max(startInst, startInst + offset));
+
+        pendingDeleteInstallment = {
+          ym: ym,
+          item: {
+            planId: plan.id,
+            description: plan.description,
+            installmentCurrent: currentInst,
+            installmentTotal: totalInst,
+            amount: Number(plan.installmentAmount) || 0
+          }
+        };
+        document.getElementById("delete-inst-text").textContent =
+          "\"" + plan.description + "\" (Parcela " + currentInst + "/" + totalInst + " de " + formatBRL(plan.installmentAmount) + "). Deseja excluir apenas a parcela deste mês ou cancelar também as parcelas dos meses seguintes?";
+        document.getElementById("delete-installment-modal").classList.remove("hidden");
+        return;
+      }
+
+      if (!confirm("Remover este gasto do cartão?")) return;
+      db.months[ym].cardTransactions = db.months[ym].cardTransactions.filter(function(t) { return t.id !== id; });
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function closeDeleteInstallmentModal() {
+      pendingDeleteInstallment = null;
+      document.getElementById("delete-installment-modal").classList.add("hidden");
+    }
+
+    function confirmDeleteSingleInstallment() {
+      if (!pendingDeleteInstallment) return;
+      const ym = pendingDeleteInstallment.ym;
+      const item = pendingDeleteInstallment.item;
+      const plan = db.creditCardInstallmentPlans.find(function(p) { return p.id === item.planId; });
+      if (plan) {
+        if (!Array.isArray(plan.excludedMonths)) plan.excludedMonths = [];
+        if (!plan.excludedMonths.includes(ym)) plan.excludedMonths.push(ym);
+      }
+      closeDeleteInstallmentModal();
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function confirmDeleteFutureInstallments() {
+      if (!pendingDeleteInstallment) return;
+      const item = pendingDeleteInstallment.item;
+      const planIdx = db.creditCardInstallmentPlans.findIndex(function(p) { return p.id === item.planId; });
+
+      if (planIdx !== -1) {
+        const plan = db.creditCardInstallmentPlans[planIdx];
+        const newLastInstallment = item.installmentCurrent - 1;
+        if (newLastInstallment < (Number(plan.startInstallment) || 1)) {
+          db.creditCardInstallmentPlans.splice(planIdx, 1);
+        } else {
+          plan.installmentTotal = newLastInstallment;
+        }
+      }
+
+      closeDeleteInstallmentModal();
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    // =========================================================================
+    // 10. OPERAÇÕES DA ABA VALOR RETIDO (SEM DESCRIÇÃO)
+    // =========================================================================
+    function addRetainedTransaction(e) {
+      e.preventDefault();
+      const ym = selectedYear + "-" + selectedMonth;
+      ensureMonthExists(ym);
+
+      const type = document.getElementById("ret-type").value;
+      const day = parseInt(document.getElementById("ret-day").value, 10);
+      const amount = parseFloat(document.getElementById("ret-amount").value);
+
+      db.months[ym].retainedTransactions.push({
+        id: "ret_" + Date.now(),
+        type: type,
+        day: day,
+        amount: amount
+      });
+
+      document.getElementById("ret-amount").value = "";
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    function deleteRetainedTransaction(id) {
+      if (!confirm("Remover este lançamento de valor retido?")) return;
+      const ym = selectedYear + "-" + selectedMonth;
+      db.months[ym].retainedTransactions = db.months[ym].retainedTransactions.filter(function(r) { return r.id !== id; });
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    // =========================================================================
+    // 11. FECHAMENTO ANUAL & COMPARATIVOS
+    // =========================================================================
+    function computeYearData(year) {
+      let totalIn = 0;
+      let totalOut = 0;
+      let totalCard = 0;
+      let endingBalance = Number(db.initialBalance) || 0;
+      const monthly = [];
+
+      for (let m = 1; m <= 12; m++) {
+        const mm = String(m).padStart(2, "0");
+        const ym = year + "-" + mm;
+        ensureMonthExists(ym);
+
+        const bankSum = getMonthBankSummary(ym);
+        const cardTotal = getMonthCardTotal(ym);
+
+        totalIn += bankSum.totalIn;
+        totalOut += bankSum.totalOutConfirmed;
+        totalCard += cardTotal;
+
+        const bal = calculateIncrementalBalances(ym);
+        endingBalance = bal.currentBalance;
+
+        monthly.push({
+          month: mm,
+          name: MONTH_NAMES[mm],
+          totalIn: bankSum.totalIn,
+          totalOut: bankSum.totalOutConfirmed,
+          net: bankSum.totalIn - bankSum.totalOutConfirmed,
+          cardTotal: cardTotal
+        });
+      }
+
+      return { year: year, totalIn: totalIn, totalOut: totalOut, endingBalance: endingBalance, totalCard: totalCard, monthly: monthly };
+    }
+
+    function performYearClosing() {
+      if (!confirm("Confirmar o fechamento anual de " + selectedYear + " e gravar no banco JSON?")) return;
+      const summary = computeYearData(selectedYear);
+      db.closedYears[selectedYear] = Object.assign({}, summary, {
+        closedAt: new Date().toISOString()
+      });
+      StorageService.save(db, true);
+      renderAll();
+      alert("Fechamento de " + selectedYear + " gravado com sucesso!");
+    }
+
+    // =========================================================================
+    // 12. RENDERIZAÇÃO DA INTERFACE (TEMA CLARO & RESPONSIVO)
+    // =========================================================================
+    function formatBRL(val) {
+      return Number(val || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    }
+
+    function escapeHTML(str) {
+      return String(str).replace(/[&<>"']/g, function(m) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m];
+      });
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      ["bank", "card", "installments", "retained", "annual"].forEach(function(t) {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById("tab-btn-" + t);
+        const mobileSpan = t === "annual" ? "col-span-2 sm:col-span-1 " : "";
+        btn.className = t === tab
+          ? mobileSpan + "px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 text-white shadow-sm transition cursor-pointer text-center"
+          : mobileSpan + "px-3 py-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition cursor-pointer text-center";
+      });
+      if (tab === "annual") renderAnnualSection();
+      if (tab === "installments") renderInstallmentsDetailSection(selectedYear + "-" + selectedMonth);
+    }
+
+    function renderAll() {
+      const ym = selectedYear + "-" + selectedMonth;
+      ensureMonthExists(ym);
+      document.getElementById("year-closed-badge").classList.toggle("hidden", !db.closedYears[selectedYear]);
+      renderBankSection(ym);
+      renderCreditCardSection(ym);
+      renderInstallmentsDetailSection(ym);
+      renderRetainedSection(ym);
+      renderAnnualSection();
+    }
+
+    function renderBankSection(ym) {
+      const bal = calculateIncrementalBalances(ym);
+      document.getElementById("card-prev-balance").textContent = formatBRL(bal.prevBalance);
+      document.getElementById("card-month-in").textContent = formatBRL(bal.monthIn);
+      document.getElementById("card-month-out").textContent = formatBRL(bal.monthOut);
+      document.getElementById("card-pending-fixed").textContent = formatBRL(bal.pendingFixed);
+      document.getElementById("card-current-balance").textContent = formatBRL(bal.currentBalance);
+
+      const estEl = document.getElementById("card-estimated-balance");
+      const estBox = document.getElementById("card-estimated-box");
+      estEl.textContent = formatBRL(bal.estimatedAfterCard);
+      document.getElementById("card-estimated-sub").textContent = "Descontando " + formatBRL(bal.cardTotal);
+
+      if (bal.estimatedAfterCard < 0) {
+        estBox.className = "bg-rose-50/90 border border-rose-200 p-3.5 sm:p-4 rounded-2xl shadow-sm";
+        estEl.className = "text-lg sm:text-xl font-extrabold text-rose-700 mt-1";
+      } else {
+        estBox.className = "bg-indigo-50/80 border border-indigo-200 p-3.5 sm:p-4 rounded-2xl shadow-sm";
+        estEl.className = "text-lg sm:text-xl font-extrabold text-indigo-950 mt-1";
+      }
+
+      const m = db.months[ym];
+
+      // 1. Gastos Fixos Nominais
+      const fixedListEl = document.getElementById("fixed-list");
+      if (m.fixedInstances.length === 0) {
+        fixedListEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">Nenhum gasto fixo cadastrado. Clique em "+ Novo Fixo".</p>';
+      } else {
+        fixedListEl.innerHTML = [...m.fixedInstances]
+          .sort(function(a, b) { return a.day - b.day; })
+          .map(function(f) {
+            const safeTplId = escapeHTML(f.templateId);
+            return (
+              '<div class="p-3 rounded-xl border ' + (f.confirmed ? "bg-emerald-50/70 border-emerald-200" : "bg-slate-50 border-slate-200") + ' flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
+                '<div class="flex items-center gap-2.5 min-w-0">' +
+                  '<input type="checkbox" ' + (f.confirmed ? "checked" : "") + ' onchange="toggleFixedConfirmation(\'' + safeTplId + '\')" class="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0" title="Marcar como debitado" />' +
+                  '<div class="min-w-0">' +
+                    '<p class="text-sm font-semibold text-slate-900 truncate">' + escapeHTML(f.name) + '</p>' +
+                    '<p class="text-[11px] text-slate-500">Venc. dia ' + String(f.day).padStart(2, "0") + '</p>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center justify-between sm:justify-end gap-2 shrink-0">' +
+                  '<div class="flex items-center bg-white border border-slate-300 rounded-lg px-2 py-1">' +
+                    '<span class="text-xs text-slate-400 mr-1">R$</span>' +
+                    '<input type="number" step="0.01" value="' + f.amount.toFixed(2) + '" onchange="updateFixedInstanceAmount(\'' + safeTplId + '\', this.value)" class="w-20 bg-transparent text-right text-base sm:text-xs font-bold text-slate-900 focus:outline-none" />' +
+                  '</div>' +
+                  '<div class="flex items-center gap-1.5">' +
+                    '<button type="button" onclick="toggleFixedConfirmation(\'' + safeTplId + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ' +
+                      (f.confirmed
+                        ? "bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200"
+                        : "bg-amber-100 text-amber-800 border border-amber-300 hover:bg-emerald-600 hover:text-white hover:border-emerald-600") + '">' +
+                      (f.confirmed ? "✓ Debitado" : "Confirmar") +
+                    '</button>' +
+                    '<button type="button" onclick="deleteFixedTemplate(\'' + safeTplId + '\')" class="text-slate-400 hover:text-rose-600 px-1.5 py-1 text-xs cursor-pointer" title="Excluir fixo">✕</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join("");
+      }
+
+      // 2. Extrato Agrupado Dia a Dia
+      const ledgerEl = document.getElementById("daily-ledger");
+      const allDailyItems = [];
+
+      m.transactions.forEach(function(t) {
+        allDailyItems.push({
+          id: t.id,
+          day: t.day,
+          type: t.type,
+          description: t.description,
+          amount: t.amount,
+          isFixed: false
+        });
+      });
+
+      m.fixedInstances.filter(function(f) { return f.confirmed; }).forEach(function(f) {
+        allDailyItems.push({
+          id: f.templateId,
+          day: f.day,
+          type: "out",
+          description: f.name + " (Fixo Confirmado)",
+          amount: f.amount,
+          isFixed: true
+        });
+      });
+
+      if (allDailyItems.length === 0) {
+        ledgerEl.innerHTML = '<p class="text-sm text-slate-400 text-center py-12">Nenhuma entrada ou saída confirmada neste mês.</p>';
+        return;
+      }
+
+      const daysMap = {};
+      allDailyItems.forEach(function(item) {
+        if (!daysMap[item.day]) daysMap[item.day] = [];
+        daysMap[item.day].push(item);
+      });
+
+      const sortedDays = Object.keys(daysMap).map(Number).sort(function(a, b) { return a - b; });
+      let cumulativeDayBalance = bal.prevBalance;
+      const dayBlocks = [];
+
+      for (let dIdx = 0; dIdx < sortedDays.length; dIdx++) {
+        const day = sortedDays[dIdx];
+        const items = daysMap[day];
+        items.forEach(function(it) {
+          cumulativeDayBalance += it.type === "in" ? it.amount : -it.amount;
+        });
+
+        const rowsHtml = items.map(function(it) {
+          const isIn = it.type === "in";
+          const safeId = escapeHTML(it.id);
+          return (
+            '<div class="flex items-center justify-between py-2.5 px-3 rounded-xl bg-white border border-slate-200/80 hover:border-slate-300 transition gap-2">' +
+              '<div class="flex items-center gap-2.5 min-w-0">' +
+                '<span class="w-2.5 h-2.5 rounded-full ' + (isIn ? "bg-emerald-500" : "bg-rose-500") + ' shrink-0"></span>' +
+                '<p class="text-xs sm:text-sm font-medium text-slate-800 truncate">' + escapeHTML(it.description) + '</p>' +
+              '</div>' +
+              '<div class="flex items-center gap-2.5 shrink-0">' +
+                '<span class="text-xs sm:text-sm font-bold ' + (isIn ? "text-emerald-600" : "text-rose-600") + '">' +
+                  (isIn ? "+ " : "- ") + formatBRL(it.amount) +
+                '</span>' +
+                (!it.isFixed
+                  ? '<button type="button" onclick="deleteBankTransaction(\'' + safeId + '\')" class="text-slate-400 hover:text-rose-600 text-xs px-1 cursor-pointer" title="Excluir">✕</button>'
+                  : '<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">Fixo</span>') +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
+
+        dayBlocks.push(
+          '<div class="border border-slate-200 rounded-xl p-3 sm:p-3.5 bg-slate-50/80 space-y-2">' +
+            '<div class="flex items-center justify-between text-xs pb-1.5 border-b border-slate-200 gap-2">' +
+              '<span class="font-bold text-slate-700">Dia ' + String(day).padStart(2, "0") + '/' + selectedMonth + '/' + selectedYear + '</span>' +
+              '<span class="text-slate-500">Saldo: <strong class="text-blue-700">' + formatBRL(cumulativeDayBalance) + '</strong></span>' +
+            '</div>' +
+            '<div class="space-y-1.5">' + rowsHtml + '</div>' +
+          '</div>'
+        );
+      }
+
+      ledgerEl.innerHTML = dayBlocks.join("");
+    }
+
+    function renderCreditCardSection(ym) {
+      const m = db.months[ym];
+      const bal = calculateIncrementalBalances(ym);
+      const variableItems = getAllCardVariableItemsForMonth(ym);
+
+      const fixedSum = m.cardFixedInstances.filter(function(f) { return f.active; }).reduce(function(s, f) { return s + f.amount; }, 0);
+      const varSum = variableItems.reduce(function(s, t) { return s + t.amount; }, 0);
+      const totalCard = fixedSum + varSum;
+
+      document.getElementById("cc-stat-fixed").textContent = formatBRL(fixedSum);
+      document.getElementById("cc-stat-variable").textContent = formatBRL(varSum);
+      document.getElementById("cc-stat-total").textContent = formatBRL(totalCard);
+      document.getElementById("cc-stat-bank-ref").textContent = "Saldo atual: " + formatBRL(bal.currentBalance);
+
+      const afterEl = document.getElementById("cc-stat-after-balance");
+      const afterBox = document.getElementById("cc-after-box");
+      afterEl.textContent = formatBRL(bal.estimatedAfterCard);
+      if (bal.estimatedAfterCard < 0) {
+        afterBox.className = "bg-rose-50/90 border border-rose-200 p-3.5 sm:p-5 rounded-2xl shadow-sm";
+        afterEl.className = "text-lg sm:text-xl font-extrabold text-rose-700 mt-1";
+      } else {
+        afterBox.className = "bg-indigo-50/80 border border-indigo-200 p-3.5 sm:p-5 rounded-2xl shadow-sm";
+        afterEl.className = "text-lg sm:text-xl font-extrabold text-indigo-950 mt-1";
+      }
+
+      const ccFixedEl = document.getElementById("cc-fixed-list");
+      if (m.cardFixedInstances.length === 0) {
+        ccFixedEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">Nenhum débito automático cadastrado.</p>';
+      } else {
+        ccFixedEl.innerHTML = [...m.cardFixedInstances]
+          .sort(function(a, b) { return a.day - b.day; })
+          .map(function(f) {
+            const safeTplId = escapeHTML(f.templateId);
+            return (
+              '<div class="p-3 rounded-xl border ' + (f.active ? "bg-purple-50/60 border-purple-200" : "bg-slate-50 border-slate-200 opacity-60") + ' flex items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2.5 min-w-0">' +
+                  '<input type="checkbox" ' + (f.active ? "checked" : "") + ' onchange="toggleCCFixedActive(\'' + safeTplId + '\')" class="w-4 h-4 accent-purple-600 rounded cursor-pointer shrink-0" title="Incluir na fatura deste mês" />' +
+                  '<div class="min-w-0">' +
+                    '<p class="text-sm font-semibold text-slate-900 truncate">' + escapeHTML(f.name) + '</p>' +
+                    '<p class="text-[11px] text-slate-500">Dia ' + String(f.day).padStart(2, "0") + ' • Automático</p>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  '<span class="text-xs text-slate-400">R$</span>' +
+                  '<input type="number" step="0.01" value="' + f.amount.toFixed(2) + '" onchange="updateCCFixedAmount(\'' + safeTplId + '\', this.value)" class="w-20 sm:w-24 bg-white border border-slate-300 rounded-lg px-2 py-1 text-right text-base sm:text-xs font-bold text-slate-900 focus:outline-none focus:border-purple-500" />' +
+                  '<button type="button" onclick="deleteCCFixedTemplate(\'' + safeTplId + '\')" class="text-slate-400 hover:text-rose-600 px-1 text-xs cursor-pointer">✕</button>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join("");
+      }
+
+      const tbody = document.getElementById("cc-table-body");
+      if (variableItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Nenhum gasto mensal lançado no cartão.</td></tr>';
+      } else {
+        tbody.innerHTML = variableItems.map(function(t) {
+          const isInstallment = t.installmentTotal > 1;
+          let parcelaBadge = '<span class="text-xs text-slate-400">À vista</span>';
+
+          if (isInstallment) {
+            if (t.remainingAfterThis > 0) {
+              parcelaBadge =
+                '<div class="flex items-center gap-1.5 flex-wrap">' +
+                  '<span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-purple-100 text-purple-800 border border-purple-200">' +
+                    t.installmentCurrent + '/' + t.installmentTotal +
+                  '</span>' +
+                  '<span class="text-[10px] sm:text-[11px] text-purple-600 font-medium">(segue)</span>' +
+                '</div>';
+            } else {
+              parcelaBadge =
+                '<div class="flex items-center gap-1.5 flex-wrap">' +
+                  '<span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">' +
+                    t.installmentCurrent + '/' + t.installmentTotal +
+                  '</span>' +
+                  '<span class="text-[10px] sm:text-[11px] text-emerald-600 font-medium">(última)</span>' +
+                '</div>';
+            }
+          }
+
+          const safeId = escapeHTML(t.id);
+          const planArg = t.planId ? "'" + escapeHTML(t.planId) + "'" : "null";
+
+          return (
+            '<tr class="hover:bg-slate-50">' +
+              '<td class="px-3 sm:px-4 py-3 text-slate-600 whitespace-nowrap">' + String(t.day).padStart(2, "0") + '</td>' +
+              '<td class="px-3 sm:px-4 py-3 font-medium text-slate-900">' + escapeHTML(t.description) + '</td>' +
+              '<td class="px-3 sm:px-4 py-3">' + parcelaBadge + '</td>' +
+              '<td class="px-3 sm:px-4 py-3 text-right font-semibold text-purple-700 whitespace-nowrap">' + formatBRL(t.amount) + '</td>' +
+              '<td class="px-3 sm:px-4 py-3 text-center">' +
+                '<button type="button" onclick="deleteCCTransaction(\'' + safeId + '\', ' + planArg + ')" class="text-slate-400 hover:text-rose-600 px-1 cursor-pointer" title="Excluir">✕</button>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join("");
+      }
+    }
+
+    // =========================================================================
+    // 13. RENDERIZAÇÃO DA NOVA GUIA: PARCELAMENTOS DO CARTÃO
+    // =========================================================================
+    function renderInstallmentsDetailSection(refYm) {
+      const refParts = refYm.split("-");
+      const refLabel = refParts[1] + "/" + refParts[0];
+
+      document.getElementById("inst-current-ym-label").textContent = refLabel;
+      document.getElementById("inst-proj-start-label").textContent = refLabel;
+      document.getElementById("inst-stat-remaining-sub").textContent = "A partir de " + refLabel;
+
+      const plans = db.creditCardInstallmentPlans || [];
+      const monthlyMap = {};
+      const planSummaries = [];
+
+      let totalRemainingAll = 0;
+      let currentMonthTotal = 0;
+      let currentMonthCount = 0;
+      let futureMonthsTotal = 0;
+      let activePlansCount = 0;
+      let furthestYm = "";
+
+      plans.forEach(function(plan) {
+        const startInst = Number(plan.startInstallment) || 1;
+        const totalInst = Number(plan.installmentTotal) || 1;
+        const unitAmount = Number(plan.installmentAmount) || 0;
+        const excluded = Array.isArray(plan.excludedMonths) ? plan.excludedMonths : [];
+        const totalSteps = totalInst - startInst;
+
+        let remainingCount = 0;
+        let remainingAmount = 0;
+        let totalPlanAmount = 0;
+        let currentMonthInstNum = null;
+        let lastPayoffYm = plan.startYm;
+
+        for (let step = 0; step <= totalSteps; step++) {
+          const target = addMonthsToYm(plan.startYm, step);
+          const instNum = startInst + step;
+          if (excluded.includes(target.ym)) continue;
+
+          totalPlanAmount += unitAmount;
+          if (target.ym > lastPayoffYm) lastPayoffYm = target.ym;
+
+          if (target.ym >= refYm) {
+            remainingCount++;
+            remainingAmount += unitAmount;
+            totalRemainingAll += unitAmount;
+
+            if (target.ym > furthestYm) furthestYm = target.ym;
+
+            if (target.ym === refYm) {
+              currentMonthTotal += unitAmount;
+              currentMonthCount++;
+              currentMonthInstNum = instNum;
+            } else {
+              futureMonthsTotal += unitAmount;
+            }
+
+            if (!monthlyMap[target.ym]) {
+              monthlyMap[target.ym] = { ym: target.ym, items: [], total: 0 };
+            }
+            monthlyMap[target.ym].items.push({
+              description: plan.description,
+              instNum: instNum,
+              totalInst: totalInst,
+              amount: unitAmount
+            });
+            monthlyMap[target.ym].total += unitAmount;
+          }
+        }
+
+        if (remainingCount > 0) {
+          activePlansCount++;
+        }
+
+        const totalValidInstallments = totalSteps + 1 - excluded.length;
+        const paidInstallmentsCount = Math.max(0, totalValidInstallments - remainingCount);
+
+        planSummaries.push({
+          id: plan.id,
+          day: plan.day,
+          description: plan.description,
+          startInst: startInst,
+          totalInst: totalInst,
+          unitAmount: unitAmount,
+          currentMonthInstNum: currentMonthInstNum,
+          remainingCount: remainingCount,
+          remainingAmount: remainingAmount,
+          totalPlanAmount: totalPlanAmount,
+          paidInstallmentsCount: paidInstallmentsCount,
+          totalValidInstallments: totalValidInstallments,
+          lastPayoffYm: lastPayoffYm
+        });
+      });
+
+      document.getElementById("inst-stat-total-remaining").textContent = formatBRL(totalRemainingAll);
+      document.getElementById("inst-stat-current-month").textContent = formatBRL(currentMonthTotal);
+      document.getElementById("inst-stat-current-count").textContent =
+        currentMonthCount === 1 ? "1 parcela neste mês" : currentMonthCount + " parcelas neste mês";
+      document.getElementById("inst-stat-future-months").textContent = formatBRL(futureMonthsTotal);
+      document.getElementById("inst-stat-active-plans").textContent =
+        activePlansCount === 1 ? "1 compra ativa" : activePlansCount + " compras ativas";
+
+      if (furthestYm) {
+        const fParts = furthestYm.split("-");
+        document.getElementById("inst-stat-end-date").textContent =
+          "Quitação total em " + MONTH_NAMES[fParts[1]] + "/" + fParts[0];
+      } else {
+        document.getElementById("inst-stat-end-date").textContent = "Nenhuma parcela pendente";
+      }
+
+      const projBody = document.getElementById("inst-monthly-projection-body");
+      const projFoot = document.getElementById("inst-monthly-projection-foot");
+      const sortedYms = Object.keys(monthlyMap).sort();
+
+      if (sortedYms.length === 0) {
+        projBody.innerHTML = '<tr><td colspan="4" class="px-5 py-8 text-center text-slate-400">Nenhum parcelamento pendente a partir de ' + refLabel + '.</td></tr>';
+        projFoot.innerHTML = "";
+      } else {
+        let runningRemaining = totalRemainingAll;
+        projBody.innerHTML = sortedYms.map(function(ymKey) {
+          const row = monthlyMap[ymKey];
+          const p = ymKey.split("-");
+          const isCurrent = ymKey === refYm;
+          runningRemaining = Math.max(0, runningRemaining - row.total);
+
+          const badgesHtml = row.items.map(function(it) {
+            return (
+              '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] bg-slate-100 text-slate-700 border border-slate-200">' +
+                '<span class="font-medium truncate max-w-[140px]">' + escapeHTML(it.description) + '</span>' +
+                '<span class="font-bold text-purple-700">' + it.instNum + '/' + it.totalInst + '</span>' +
+                '<span class="text-slate-500">(' + formatBRL(it.amount) + ')</span>' +
+              '</span>'
+            );
+          }).join(" ");
+
+          return (
+            '<tr class="' + (isCurrent ? "bg-purple-50/70" : "hover:bg-slate-50") + '">' +
+              '<td class="px-3 sm:px-5 py-3.5 whitespace-nowrap">' +
+                '<div class="flex items-center gap-2">' +
+                  '<span class="font-bold text-slate-900">' + MONTH_NAMES[p[1]] + '/' + p[0] + '</span>' +
+                  (isCurrent ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-purple-600 text-white">Mês Atual</span>' : '') +
+                '</div>' +
+              '</td>' +
+              '<td class="px-3 sm:px-5 py-3.5">' +
+                '<div class="flex flex-wrap gap-1.5">' + badgesHtml + '</div>' +
+              '</td>' +
+              '<td class="px-3 sm:px-5 py-3.5 text-right font-bold text-purple-700 whitespace-nowrap">' +
+                formatBRL(row.total) +
+              '</td>' +
+              '<td class="px-3 sm:px-5 py-3.5 text-right font-semibold whitespace-nowrap ' + (runningRemaining === 0 ? "text-emerald-600" : "text-slate-700") + '">' +
+                (runningRemaining === 0 ? "R$ 0,00 (Quitado)" : formatBRL(runningRemaining)) +
+              '</td>' +
+            '</tr>'
+          );
+        }).join("");
+
+        projFoot.innerHTML =
+          '<tr>' +
+            '<td colspan="2" class="px-3 sm:px-5 py-3.5 text-right text-xs uppercase text-slate-600">Total Geral das Parcelas a Quitar (' + sortedYms.length + ' ' + (sortedYms.length === 1 ? 'mês' : 'meses') + '):</td>' +
+            '<td class="px-3 sm:px-5 py-3.5 text-right text-sm sm:text-base font-extrabold text-purple-900 whitespace-nowrap">' + formatBRL(totalRemainingAll) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3.5 text-right text-xs text-emerald-700 whitespace-nowrap">100% quitado ao final</td>' +
+          '</tr>';
+      }
+
+      const detailBody = document.getElementById("inst-plans-detail-body");
+      if (planSummaries.length === 0) {
+        detailBody.innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Nenhuma compra parcelada cadastrada no cartão.</td></tr>';
+      } else {
+        const sortedPlans = [...planSummaries].sort(function(a, b) {
+          if ((a.remainingCount > 0) !== (b.remainingCount > 0)) {
+            return a.remainingCount > 0 ? -1 : 1;
+          }
+          return a.lastPayoffYm.localeCompare(b.lastPayoffYm);
+        });
+
+        detailBody.innerHTML = sortedPlans.map(function(ps) {
+          const isPaidOff = ps.remainingCount === 0;
+          const pct = ps.totalValidInstallments > 0
+            ? Math.min(100, Math.round((ps.paidInstallmentsCount / ps.totalValidInstallments) * 100))
+            : 100;
+          const endParts = ps.lastPayoffYm.split("-");
+          const endLabel = endParts[1] + "/" + endParts[0];
+
+          const statusText = isPaidOff
+            ? '<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Quitado</span>'
+            : (ps.currentMonthInstNum
+                ? '<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-purple-100 text-purple-800 border border-purple-200">Parcela ' + ps.currentMonthInstNum + '/' + ps.totalInst + '</span>'
+                : '<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200">Inicia em breve</span>');
+
+          const safePsId = escapeHTML(ps.id);
+
+          return (
+            '<tr class="' + (isPaidOff ? "bg-slate-50/70 opacity-75" : "hover:bg-slate-50") + '">' +
+              '<td class="px-3 sm:px-4 py-3.5">' +
+                '<p class="font-semibold text-slate-900">' + escapeHTML(ps.description) + '</p>' +
+                '<p class="text-[11px] text-slate-500">Cobrança dia ' + String(ps.day).padStart(2, "0") + '</p>' +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 min-w-[140px]">' +
+                '<div class="mb-1">' + statusText + '</div>' +
+                '<div class="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">' +
+                  '<div class="' + (isPaidOff ? "bg-emerald-500" : "bg-purple-600") + ' h-1.5 rounded-full" style="width: ' + pct + '%"></div>' +
+                '</div>' +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 text-right font-medium text-slate-700 whitespace-nowrap">' +
+                formatBRL(ps.unitAmount) +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 text-center font-bold ' + (isPaidOff ? "text-emerald-600" : "text-amber-700") + ' whitespace-nowrap">' +
+                (isPaidOff ? "0" : ps.remainingCount + "x") +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 text-right font-extrabold ' + (isPaidOff ? "text-emerald-600" : "text-purple-800") + ' whitespace-nowrap">' +
+                formatBRL(ps.remainingAmount) +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 text-right font-medium text-slate-600 whitespace-nowrap">' +
+                formatBRL(ps.totalPlanAmount) +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 text-center text-xs font-semibold text-slate-700 whitespace-nowrap">' +
+                endLabel +
+              '</td>' +
+              '<td class="px-3 sm:px-4 py-3.5 text-center">' +
+                '<button type="button" onclick="deleteCCTransaction(\'\', \'' + safePsId + '\')" class="text-slate-400 hover:text-rose-600 px-1.5 py-1 text-xs cursor-pointer" title="Gerenciar / Excluir parcelamento">✕</button>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join("");
+      }
+    }
+
+    function renderRetainedSection(ym) {
+      const bal = calculateIncrementalBalances(ym);
+      const m = db.months[ym];
+
+      document.getElementById("ret-prev-balance").textContent = formatBRL(bal.prevRetained);
+      document.getElementById("ret-month-in").textContent = formatBRL(bal.retMonthIn);
+      document.getElementById("ret-month-out").textContent = formatBRL(bal.retMonthOut);
+      document.getElementById("ret-current-total").textContent = formatBRL(bal.currentRetained);
+
+      const estEl = document.getElementById("ret-estimated-balance");
+      const estBox = document.getElementById("ret-estimated-box");
+      estEl.textContent = formatBRL(bal.estimatedAfterRetained);
+      document.getElementById("ret-estimated-formula").textContent =
+        formatBRL(bal.currentBalance) + " - " + formatBRL(bal.currentRetained);
+
+      if (bal.estimatedAfterRetained < 0) {
+        estBox.className = "col-span-2 lg:col-span-1 bg-rose-50/90 border border-rose-200 p-3.5 sm:p-4 rounded-2xl shadow-sm";
+        estEl.className = "text-lg sm:text-xl font-extrabold text-rose-700 mt-1";
+      } else {
+        estBox.className = "col-span-2 lg:col-span-1 bg-teal-50/90 border border-teal-200 p-3.5 sm:p-4 rounded-2xl shadow-sm";
+        estEl.className = "text-lg sm:text-xl font-extrabold text-teal-950 mt-1";
+      }
+
+      document.getElementById("ret-calc-bank").textContent = formatBRL(bal.currentBalance);
+      document.getElementById("ret-calc-retained").textContent = formatBRL(bal.currentRetained);
+      document.getElementById("ret-calc-result").textContent = formatBRL(bal.estimatedAfterRetained);
+
+      const tbody = document.getElementById("retained-table-body");
+      const list = m.retainedTransactions || [];
+
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Nenhuma entrada ou saída de valor retido neste mês.</td></tr>';
+        return;
+      }
+
+      const sorted = [...list].sort(function(a, b) { return a.day - b.day; });
+      let runningRet = bal.prevRetained;
+
+      tbody.innerHTML = sorted.map(function(r) {
+        const isIn = r.type === "in";
+        runningRet += isIn ? r.amount : -r.amount;
+        const safeId = escapeHTML(r.id);
+
+        return (
+          '<tr class="hover:bg-slate-50">' +
+            '<td class="px-3 sm:px-4 py-3 text-slate-600 whitespace-nowrap">' + String(r.day).padStart(2, "0") + '/' + selectedMonth + '</td>' +
+            '<td class="px-3 sm:px-4 py-3">' +
+              (isIn
+                ? '<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Entrada (+)</span>'
+                : '<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">Saída (-)</span>') +
+            '</td>' +
+            '<td class="px-3 sm:px-4 py-3 text-right font-bold ' + (isIn ? "text-emerald-600" : "text-rose-600") + ' whitespace-nowrap">' +
+              (isIn ? "+ " : "- ") + formatBRL(r.amount) +
+            '</td>' +
+            '<td class="px-3 sm:px-4 py-3 text-right font-semibold text-amber-800 whitespace-nowrap">' +
+              formatBRL(runningRet) +
+            '</td>' +
+            '<td class="px-3 sm:px-4 py-3 text-center">' +
+              '<button type="button" onclick="deleteRetainedTransaction(\'' + safeId + '\')" class="text-slate-400 hover:text-rose-600 px-1 cursor-pointer" title="Excluir">✕</button>' +
+            '</td>' +
+          '</tr>'
+        );
+      }).join("");
+    }
+
+    function renderAnnualSection() {
+      document.getElementById("close-year-label").textContent = selectedYear;
+      document.getElementById("close-year-btn-label").textContent = selectedYear;
+      document.getElementById("query-year-label").textContent = selectedYear;
+
+      const allYearsSummary = db.years.map(function(y) {
+        return db.closedYears[y]
+          ? Object.assign({}, db.closedYears[y], { isClosed: true })
+          : Object.assign({}, computeYearData(y), { isClosed: false });
+      });
+
+      document.getElementById("annual-table-body").innerHTML = allYearsSummary.map(function(s) {
+        return (
+          '<tr class="hover:bg-slate-50">' +
+            '<td class="px-3 sm:px-5 py-3.5 font-bold text-slate-900">' + s.year + '</td>' +
+            '<td class="px-3 sm:px-5 py-3.5">' +
+              (s.isClosed
+                ? '<span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-purple-100 text-purple-800 border border-purple-200">Fechado</span>'
+                : '<span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200">Aberto</span>') +
+            '</td>' +
+            '<td class="px-3 sm:px-5 py-3.5 text-right text-emerald-600 font-semibold whitespace-nowrap">' + formatBRL(s.totalIn) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3.5 text-right text-rose-600 font-semibold whitespace-nowrap">' + formatBRL(s.totalOut) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3.5 text-right text-slate-900 font-bold whitespace-nowrap">' + formatBRL(s.endingBalance) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3.5 text-right text-purple-700 font-semibold whitespace-nowrap">' + formatBRL(s.totalCard) + '</td>' +
+          '</tr>'
+        );
+      }).join("");
+
+      const currentYearObj = allYearsSummary.find(function(s) { return s.year === selectedYear; }) || computeYearData(selectedYear);
+      document.getElementById("monthly-query-body").innerHTML = currentYearObj.monthly.map(function(m) {
+        return (
+          '<tr class="hover:bg-slate-50">' +
+            '<td class="px-3 sm:px-5 py-3 font-medium text-slate-900">' + m.name + '</td>' +
+            '<td class="px-3 sm:px-5 py-3 text-right text-emerald-600 font-medium whitespace-nowrap">' + formatBRL(m.totalIn) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3 text-right text-rose-600 font-medium whitespace-nowrap">' + formatBRL(m.totalOut) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3 text-right font-semibold whitespace-nowrap ' + (m.net >= 0 ? "text-blue-700" : "text-amber-700") + '">' + formatBRL(m.net) + '</td>' +
+            '<td class="px-3 sm:px-5 py-3 text-right text-purple-700 font-medium whitespace-nowrap">' + formatBRL(m.cardTotal) + '</td>' +
+          '</tr>'
+        );
+      }).join("");
+
+      const canvasEl = document.getElementById("annual-comparison-chart");
+      if (!canvasEl || typeof Chart === "undefined") return;
+      const ctx = canvasEl.getContext("2d");
+      if (annualChart) annualChart.destroy();
+      annualChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: allYearsSummary.map(function(s) { return s.year; }),
+          datasets: [
+            { label: "Entradas", data: allYearsSummary.map(function(s) { return s.totalIn; }), backgroundColor: "#10b981", borderRadius: 6 },
+            { label: "Saídas", data: allYearsSummary.map(function(s) { return s.totalOut; }), backgroundColor: "#f43f5e", borderRadius: 6 },
+            { label: "Cartão", data: allYearsSummary.map(function(s) { return s.totalCard; }), backgroundColor: "#9333ea", borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#334155", font: { weight: "600" } } } },
+          scales: {
+            x: { ticks: { color: "#475569" }, grid: { color: "#e2e8f0" } },
+            y: { ticks: { color: "#475569" }, grid: { color: "#e2e8f0" } }
+          }
+        }
+      });
+    }
+
+    // Modal Saldo Inicial
+    function openInitialBalanceModal() {
+      document.getElementById("inp-initial-balance").value = db.initialBalance || 0;
+      document.getElementById("initial-balance-modal").classList.remove("hidden");
+    }
+    function closeInitialBalanceModal() {
+      document.getElementById("initial-balance-modal").classList.add("hidden");
+    }
+    function saveInitialBalance() {
+      db.initialBalance = parseFloat(document.getElementById("inp-initial-balance").value) || 0;
+      closeInitialBalanceModal();
+      StorageService.save(db, true);
+      renderAll();
+    }
+
+    // Backup e Restauração JSON
+    function downloadBackupJSON() {
+      const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "controle-gastos-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importBackupJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!imported || typeof imported !== "object" || !imported.months) {
+            throw new Error("Formato de JSON inválido.");
+          }
+          if (!Array.isArray(imported.creditCardInstallmentPlans)) {
+            imported.creditCardInstallmentPlans = [];
+          }
+          imported.years = normalizeYearsList(imported.years);
+          db = imported;
+
+          if (db.lastModifiedPeriod) {
+            applyRestoredPoint(db.lastModifiedPeriod);
+          } else {
+            const detected = detectLatestActivePeriodFromDb(db);
+            if (detected) applyRestoredPoint(detected);
+          }
+
+          populateYearSelector();
+          document.getElementById("select-month").value = selectedMonth;
+          ensureMonthExists(selectedYear + "-" + selectedMonth);
+          StorageService.save(db, false);
+          switchTab(currentTab);
+          renderAll();
+          alert("Backup JSON importado com sucesso!");
+        } catch (err) {
+          alert("Erro ao importar arquivo JSON: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+  </script>
+</body>
+</html>
